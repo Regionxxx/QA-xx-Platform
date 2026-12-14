@@ -4,10 +4,10 @@
 
 ---
 
-## Phase 0：产品定制与工程初始化（当前阶段）
+## Phase 0：产品定制与工程初始化（已完成）
 - [x] 创建 GitHub 仓库与 Monorepo 工程骨架
-- [x] 编写产品定制基线文档 (`docs/01-product-design.md`)
-- [ ] 确认 MVP 功能边界、数据模型设计与接口规范
+- [x] 编写并定稿产品定制文档 (`docs/01-product-design.md`)
+- [x] 完成系统架构、数据库 ER 模型与 Phase 1 API 契约设计 (`docs/03-architecture-and-db.md`)
 
 ## Phase 1：基础底座 + 接口自动化 MVP
 - [ ] **后端**：FastAPI 项目架构、SQLite/MySQL 异步 ORM、JWT 鉴权、项目管理、环境配置、接口用例 CRUD

@@ -39,10 +39,11 @@ QA-xx-Platform/
 
 ## 文档导航
 
-- [产品定制文档 (PRD v0.1)](./docs/01-product-design.md)
+- [产品定制文档 (PRD v1.0)](./docs/01-product-design.md)
 - [分阶段研发路线图](./docs/02-roadmap.md)
+- [系统架构与数据库设计 (v1.0)](./docs/03-architecture-and-db.md)
 
 ## 当前进度
 
-- [x] **Phase 0**：仓库初始化、工程目录规范与产品定制基线文档
-- [ ] **Phase 1**：MVP 基础底座与接口自动化核心闭环（规划中）
+- [x] **Phase 0**：仓库初始化、工程目录规范、产品定制 (PRD v1.0) 与系统架构/数据库/API 契约设计
+- [ ] **Phase 1**：MVP 基础底座与接口自动化核心闭环（即将开始）
