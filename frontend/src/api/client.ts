@@ -1,0 +1,93 @@
+import axios from 'axios'
+import { ElMessage } from 'element-plus'
+
+export interface ApiResponse<T = any> {
+  code: number
+  message: string
+  data: T
+}
+
+const http = axios.create({
+  baseURL: '/api/v1',
+  timeout: 30000,
+})
+
+http.interceptors.request.use((config) => {
+  const token = localStorage.getItem('qa_token')
+  if (token) {
+    config.headers.Authorization = `Bearer ${token}`
+  }
+  return config
+})
+
+http.interceptors.response.use(
+  (resp) => resp.data,
+  (error) => {
+    const status = error.response?.status
+    const detail = error.response?.data?.detail || error.message || '请求失败'
+    if (status === 401 && !window.location.pathname.includes('/login')) {
+      localStorage.removeItem('qa_token')
+      localStorage.removeItem('qa_user')
+      window.location.href = '/login'
+    } else {
+      ElMessage.error(detail)
+    }
+    return Promise.reject(error)
+  },
+)
+
+export const api = {
+  // Auth
+  register: (payload: { username: string; password: string; role?: string }) =>
+    http.post<any, ApiResponse>('/auth/register', payload),
+  login: (payload: { username: string; password: string }) =>
+    http.post<any, ApiResponse>('/auth/login', payload),
+  me: () => http.get<any, ApiResponse>('/auth/me'),
+
+  // Dashboard
+  dashboardSummary: () => http.get<any, ApiResponse>('/dashboard/summary'),
+
+  // Projects
+  listProjects: () => http.get<any, ApiResponse>('/projects'),
+  createProject: (payload: { name: string; description?: string }) =>
+    http.post<any, ApiResponse>('/projects', payload),
+  updateProject: (id: number, payload: { name?: string; description?: string }) =>
+    http.put<any, ApiResponse>(`/projects/${id}`, payload),
+  deleteProject: (id: number) => http.delete<any, ApiResponse>(`/projects/${id}`),
+
+  // Environments
+  listEnvironments: (projectId: number) =>
+    http.get<any, ApiResponse>(`/projects/${projectId}/environments`),
+  createEnvironment: (projectId: number, payload: any) =>
+    http.post<any, ApiResponse>(`/projects/${projectId}/environments`, payload),
+  updateEnvironment: (envId: number, payload: any) =>
+    http.put<any, ApiResponse>(`/environments/${envId}`, payload),
+  deleteEnvironment: (envId: number) => http.delete<any, ApiResponse>(`/environments/${envId}`),
+
+  // API Cases
+  listCases: (projectId: number, keyword?: string) =>
+    http.get<any, ApiResponse>(`/projects/${projectId}/api-cases`, { params: keyword ? { keyword } : {} }),
+  createCase: (projectId: number, payload: any) =>
+    http.post<any, ApiResponse>(`/projects/${projectId}/api-cases`, payload),
+  updateCase: (caseId: number, payload: any) => http.put<any, ApiResponse>(`/api-cases/${caseId}`, payload),
+  deleteCase: (caseId: number) => http.delete<any, ApiResponse>(`/api-cases/${caseId}`),
+  debugCase: (payload: any) => http.post<any, ApiResponse>('/api-cases/debug', payload),
+
+  // Suites
+  listSuites: (projectId: number) => http.get<any, ApiResponse>(`/projects/${projectId}/suites`),
+  createSuite: (projectId: number, payload: any) =>
+    http.post<any, ApiResponse>(`/projects/${projectId}/suites`, payload),
+  updateSuite: (suiteId: number, payload: any) => http.put<any, ApiResponse>(`/suites/${suiteId}`, payload),
+  deleteSuite: (suiteId: number) => http.delete<any, ApiResponse>(`/suites/${suiteId}`),
+
+  // Executions & Reports
+  runExecution: (payload: {
+    project_id: number
+    env_id: number
+    suite_id?: number
+    case_ids?: number[]
+    variables?: Record<string, any>
+  }) => http.post<any, ApiResponse>('/executions/run', payload),
+  listReports: (projectId: number) => http.get<any, ApiResponse>(`/projects/${projectId}/reports`),
+  getReport: (reportId: number) => http.get<any, ApiResponse>(`/reports/${reportId}`),
+}

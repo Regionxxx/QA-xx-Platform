@@ -1,0 +1,42 @@
+import { createRouter, createWebHistory } from 'vue-router'
+import MainLayout from '@/layout/MainLayout.vue'
+import LoginView from '@/views/LoginView.vue'
+import DashboardView from '@/views/DashboardView.vue'
+import ProjectsView from '@/views/ProjectsView.vue'
+import EnvironmentsView from '@/views/EnvironmentsView.vue'
+import ApiCasesView from '@/views/ApiCasesView.vue'
+import SuitesView from '@/views/SuitesView.vue'
+import ReportsView from '@/views/ReportsView.vue'
+
+const router = createRouter({
+  history: createWebHistory(),
+  routes: [
+    { path: '/login', name: 'Login', component: LoginView },
+    {
+      path: '/',
+      component: MainLayout,
+      redirect: '/dashboard',
+      children: [
+        { path: 'dashboard', name: 'Dashboard', component: DashboardView },
+        { path: 'projects', name: 'Projects', component: ProjectsView },
+        { path: 'environments', name: 'Environments', component: EnvironmentsView },
+        { path: 'api-cases', name: 'ApiCases', component: ApiCasesView },
+        { path: 'suites', name: 'Suites', component: SuitesView },
+        { path: 'reports', name: 'Reports', component: ReportsView },
+      ],
+    },
+  ],
+})
+
+router.beforeEach((to, _from, next) => {
+  const token = localStorage.getItem('qa_token')
+  if (to.path !== '/login' && !token) {
+    next('/login')
+  } else if (to.path === '/login' && token) {
+    next('/dashboard')
+  } else {
+    next()
+  }
+})
+
+export default router

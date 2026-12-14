@@ -46,4 +46,18 @@ QA-xx-Platform/
 ## 当前进度
 
 - [x] **Phase 0**：仓库初始化、工程目录规范、产品定制 (PRD v1.0) 与系统架构/数据库/API 契约设计
-- [ ] **Phase 1**：MVP 基础底座与接口自动化核心闭环（即将开始）
+- [x] **Phase 1**：MVP 基础底座 + Pytest 接口执行引擎 + FastAPI 后端 + Vue 3 前端界面（已完成并通过自动化测试与生产构建）
+- [ ] **Phase 2**：定时任务调度、失败重跑、Webhook 告警通知与统计图表（下一阶段）
+
+## 本地一键启动（Phase 1 MVP）
+
+1. **启动后端服务（端口 8000）**：
+   ```powershell
+   .\.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir backend --reload --port 8000
+   ```
+2. **启动前端应用（端口 5173）**：
+   ```powershell
+   cd frontend
+   npm.cmd run dev
+   ```
+3. 浏览器访问 `http://127.0.0.1:5173` 注册并登录，即可使用内置演示靶场（`http://127.0.0.1:8000/api/v1/demo/*`）体验完整接口自动化闭环。
