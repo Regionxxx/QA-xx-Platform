@@ -1,0 +1,48 @@
+# QA-xx-Platform
+
+> 一站式**全链路质量效能平台**（接口自动化 + UI 自动化 + 性能测试 + CI/CD 集成），基于 **FastAPI + Vue 3 + Pytest** 构建，面向软件测试向测试开发转型与中小团队质量工程实战。
+
+## 核心能力规划
+
+| 模块 | 核心功能 | 规划阶段 |
+| :--- | :--- | :--- |
+| **项目管理与基础底座** | 项目/环境配置、全局变量、用户权限（RBAC）、操作审计 | Phase 1 (MVP) |
+| **接口自动化测试** | 接口管理、在线调试、多步骤场景编排、变量提取与断言、Pytest 执行引擎 | Phase 1 (MVP) |
+| **测试报告与定时调度** | 实时执行日志、可视化测试报告、Cron 定时任务、企微/钉钉/飞书告警 | Phase 2 |
+| **UI 自动化测试** | 基于 Playwright 的 Web 自动化用例编排、元素库管理、失败自动截图/录屏 | Phase 3 |
+| **性能测试集成** | 基于 Locust 的压测脚本托管、并发梯度配置、TPS/RT/错误率监控 | Phase 4 |
+| **CI/CD 与质量门禁** | Webhook / GitHub Actions / Jenkins 触发、质量红线拦截、效能度量看板 | Phase 5 |
+
+## 技术栈选型
+
+- **后端服务 (`backend/`)**：Python 3.11+ / FastAPI / SQLAlchemy 2.0 (Async) / Pydantic v2 / Alembic
+- **前端应用 (`frontend/`)**：Vue 3 / TypeScript / Vite / Element Plus / Pinia / ECharts
+- **测试执行引擎 (`engine/`)**：Pytest + httpx/requests（接口）、Playwright（UI）、Locust（性能）
+- **数据存储**：SQLite（本地零配置开发）/ MySQL 8.0（生产部署）、Redis（任务队列与实时日志）
+- **部署与集成 (`deploy/`)**：Docker / Docker Compose / GitHub Actions
+
+## 目录结构
+
+```text
+QA-xx-Platform/
+├── docs/                     # 产品定制、架构设计与迭代规划文档
+│   ├── 01-product-design.md  # 产品需求与功能定制文档 (PRD)
+│   └── 02-roadmap.md         # 分阶段研发路线图
+├── backend/                  # FastAPI 后端服务
+├── frontend/                 # Vue 3 前端工程
+├── engine/                   # 独立测试执行引擎 (Pytest / Playwright / Locust)
+├── deploy/                   # Docker Compose 与 CI/CD 部署配置
+├── .gitignore
+├── LICENSE
+└── README.md
+```
+
+## 文档导航
+
+- [产品定制文档 (PRD v0.1)](./docs/01-product-design.md)
+- [分阶段研发路线图](./docs/02-roadmap.md)
+
+## 当前进度
+
+- [x] **Phase 0**：仓库初始化、工程目录规范与产品定制基线文档
+- [ ] **Phase 1**：MVP 基础底座与接口自动化核心闭环（规划中）
