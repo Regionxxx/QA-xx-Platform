@@ -1,0 +1,217 @@
+from __future__ import annotations
+
+import json
+import os
+import sys
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+# Point backend to an isolated test SQLite database before importing app
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+_BACKEND_DIR = _REPO_ROOT / "backend"
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+if str(_BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(_BACKEND_DIR))
+
+_TEST_DB = _BACKEND_DIR / "test_qa_platform.db"
+if _TEST_DB.exists():
+    _TEST_DB.unlink()
+
+os.environ["QA_DATABASE_URL"] = f"sqlite+aiosqlite:///{_TEST_DB.as_posix()}"
+
+from app.main import app  # noqa: E402
+
+
+class _MockSUTHandler(BaseHTTPRequestHandler):
+    orders = {}
+
+    def log_message(self, format, *args):  # noqa: A002
+        return
+
+    def _send_json(self, status_code: int, payload: dict):
+        body = json.dumps(payload).encode("utf-8")
+        self.send_response(status_code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_POST(self):
+        length = int(self.headers.get("Content-Length", 0))
+        raw = self.rfile.read(length).decode("utf-8") if length else "{}"
+        data = json.loads(raw)
+
+        if self.path == "/api/v1/demo/login":
+            self._send_json(200, {"code": 0, "data": {"access_token": "sut-tok-123", "user": data.get("username")}})
+            return
+
+        if self.path == "/api/v1/demo/orders":
+            if self.headers.get("Authorization") != "Bearer sut-tok-123":
+                self._send_json(401, {"detail": "unauthorized"})
+                return
+            oid = "ORD-E2E-001"
+            order = {"order_id": oid, "product": data.get("product"), "status": "CREATED"}
+            self.orders[oid] = order
+            self._send_json(201, {"code": 0, "data": order})
+            return
+
+        self._send_json(404, {"detail": "not found"})
+
+    def do_GET(self):
+        if self.path.startswith("/api/v1/demo/orders/"):
+            if self.headers.get("Authorization") != "Bearer sut-tok-123":
+                self._send_json(401, {"detail": "unauthorized"})
+                return
+            oid = self.path.rsplit("/", 1)[-1]
+            order = self.orders.get(oid)
+            if not order:
+                self._send_json(404, {"detail": "order not found"})
+                return
+            self._send_json(200, {"code": 0, "data": order})
+            return
+
+        self._send_json(404, {"detail": "not found"})
+
+
+@pytest.fixture(scope="module")
+def sut_base_url():
+    server = HTTPServer(("127.0.0.1", 0), _MockSUTHandler)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    yield f"http://127.0.0.1:{port}"
+    server.shutdown()
+    server.server_close()
+
+
+@pytest.fixture(scope="module")
+def client():
+    with TestClient(app) as tc:
+        yield tc
+    if _TEST_DB.exists():
+        try:
+            _TEST_DB.unlink()
+        except OSError:
+            pass
+
+
+def test_full_platform_e2e_flow(client: TestClient, sut_base_url: str):
+    # 1. Health
+    r = client.get("/health")
+    assert r.status_code == 200
+    assert r.json()["data"]["status"] == "healthy"
+
+    # 2. Register & Login
+    r = client.post("/api/v1/auth/register", json={"username": "qa_lead", "password": "password123"})
+    assert r.status_code == 200
+
+    r = client.post("/api/v1/auth/login", json={"username": "qa_lead", "password": "password123"})
+    assert r.status_code == 200
+    token = r.json()["data"]["access_token"]
+    auth_headers = {"Authorization": f"Bearer {token}"}
+
+    # 3. Create Project & Environment
+    r = client.post(
+        "/api/v1/projects",
+        json={"name": "云管核心业务线", "description": "E2E 演示项目"},
+        headers=auth_headers,
+    )
+    assert r.status_code == 200
+    project_id = r.json()["data"]["id"]
+
+    r = client.post(
+        f"/api/v1/projects/{project_id}/environments",
+        json={
+            "name": "TEST",
+            "base_url": sut_base_url,
+            "headers": {"X-Platform": "QA-xx-Platform"},
+            "variables": {"demo_user": "qa_lead", "product_name": "ecs-4c8g"},
+        },
+        headers=auth_headers,
+    )
+    assert r.status_code == 200
+    env_id = r.json()["data"]["id"]
+
+    # 4. Create 3 chained API cases
+    c1 = client.post(
+        f"/api/v1/projects/{project_id}/api-cases",
+        json={
+            "name": "1-业务登录获取Token",
+            "method": "POST",
+            "path": "/api/v1/demo/login",
+            "body": {"username": "{{demo_user}}"},
+            "extractors": [{"name": "sut_token", "source": "json", "expr": "$.data.access_token"}],
+            "assertions": [
+                {"type": "status_code", "operator": "eq", "expected": 200},
+                {"type": "jsonpath", "expr": "$.code", "operator": "eq", "expected": 0},
+            ],
+        },
+        headers=auth_headers,
+    ).json()["data"]["id"]
+
+    c2 = client.post(
+        f"/api/v1/projects/{project_id}/api-cases",
+        json={
+            "name": "2-携带Token创建订单",
+            "method": "POST",
+            "path": "/api/v1/demo/orders",
+            "headers": {"Authorization": "Bearer {{sut_token}}"},
+            "body": {"product": "{{product_name}}"},
+            "extractors": [{"name": "order_id", "source": "json", "expr": "$.data.order_id"}],
+            "assertions": [
+                {"type": "status_code", "operator": "eq", "expected": 201},
+                {"type": "jsonpath", "expr": "$.data.status", "operator": "eq", "expected": "CREATED"},
+            ],
+        },
+        headers=auth_headers,
+    ).json()["data"]["id"]
+
+    c3 = client.post(
+        f"/api/v1/projects/{project_id}/api-cases",
+        json={
+            "name": "3-查询订单详情校验",
+            "method": "GET",
+            "path": "/api/v1/demo/orders/{{order_id}}",
+            "headers": {"Authorization": "Bearer {{sut_token}}"},
+            "assertions": [
+                {"type": "status_code", "operator": "eq", "expected": 200},
+                {"type": "jsonpath", "expr": "$.data.product", "operator": "eq", "expected": "{{product_name}}"},
+            ],
+        },
+        headers=auth_headers,
+    ).json()["data"]["id"]
+
+    # 5. Create Suite
+    suite_id = client.post(
+        f"/api/v1/projects/{project_id}/suites",
+        json={"name": "订单核心冒烟回归", "case_ids": [c1, c2, c3]},
+        headers=auth_headers,
+    ).json()["data"]["id"]
+
+    # 6. Execute Suite via real Pytest subprocess engine!
+    exec_resp = client.post(
+        "/api/v1/executions/run",
+        json={"project_id": project_id, "env_id": env_id, "suite_id": suite_id, "use_pytest": True},
+        headers=auth_headers,
+    )
+    assert exec_resp.status_code == 200
+    report = exec_resp.json()["data"]
+    assert report["status"] == "passed"
+    assert report["total"] == 3
+    assert report["passed"] == 3
+    assert report["failed"] == 0
+    assert len(report["details"]) == 3
+    assert report["details"][1]["extracted_vars"]["order_id"] == "ORD-E2E-001"
+
+    # 7. Check Dashboard Summary
+    dash = client.get("/api/v1/dashboard/summary", headers=auth_headers).json()["data"]
+    assert dash["project_count"] == 1
+    assert dash["case_count"] == 3
+    assert dash["suite_count"] == 1
+    assert dash["report_count"] == 1
+    assert dash["recent_pass_rate"] == 100.0

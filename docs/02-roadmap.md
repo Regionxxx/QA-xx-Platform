@@ -9,9 +9,9 @@
 - [x] 编写并定稿产品定制文档 (`docs/01-product-design.md`)
 - [x] 完成系统架构、数据库 ER 模型与 Phase 1 API 契约设计 (`docs/03-architecture-and-db.md`)
 
-## Phase 1：基础底座 + 接口自动化 MVP
-- [ ] **后端**：FastAPI 项目架构、SQLite/MySQL 异步 ORM、JWT 鉴权、项目管理、环境配置、接口用例 CRUD
-- [ ] **引擎**：基于 Pytest + httpx 的接口执行器，支持变量提取、断言校验与结构化结果回传
+## Phase 1：基础底座 + 接口自动化 MVP（进行中）
+- [x] **后端**：FastAPI 项目架构、SQLite/MySQL 异步 ORM、JWT 鉴权、项目管理、环境配置、接口用例/套件/报告 CRUD 与内置演示靶场
+- [x] **引擎**：基于 Pytest + httpx 的接口执行器，支持 `{{var}}` 模板变量、JSONPath 变量提取、多维断言校验与结构化结果回传
 - [ ] **前端**：Vue 3 + Element Plus 框架搭建、登录页、工作台、项目管理、接口调试与用例编排页
 - [ ] **闭环**：在页面点击运行用例 -> 触发引擎执行 -> 查看执行详情与基础报告
 

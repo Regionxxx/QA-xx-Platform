@@ -1,0 +1,53 @@
+from contextlib import asynccontextmanager
+import sys
+from pathlib import Path
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+# Ensure repository root is importable so `engine.api_runner` resolves cleanly
+_REPO_ROOT = str(Path(__file__).resolve().parents[3])
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
+
+from app.api.v1 import auth, cases, dashboard, demo, executions, projects, suites
+from app.core.config import settings
+from app.core.database import init_db
+from app.core.response import ok
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    await init_db()
+    yield
+
+
+app = FastAPI(
+    title=settings.PROJECT_NAME,
+    version=settings.VERSION,
+    lifespan=lifespan,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+for _router in (
+    auth.router,
+    dashboard.router,
+    projects.router,
+    cases.router,
+    suites.router,
+    executions.router,
+    demo.router,
+):
+    app.include_router(_router, prefix=settings.API_V1_PREFIX)
+
+
+@app.get("/health", tags=["Health"])
+async def health():
+    return ok({"status": "healthy", "version": settings.VERSION})
