@@ -9,6 +9,7 @@ from starlette.concurrency import run_in_threadpool
 from app.core.database import get_db
 from app.core.response import ok
 from app.core.security import get_current_user, require_roles
+from app.core.url_guard import validate_outbound_url
 from app.models.entities import ApiCase, Environment, Project, User
 from app.schemas.schemas import (
     ApiCaseCreate,
@@ -136,6 +137,11 @@ async def debug_request(
         merged_vars.update(context_vars)
         context_vars = merged_vars
 
+    if payload.path.startswith("http://") or payload.path.startswith("https://"):
+        validate_outbound_url(payload.path)
+    elif base_url:
+        validate_outbound_url(base_url)
+
     detail = await run_in_threadpool(
         execute_single_request,
         {
@@ -215,6 +221,7 @@ async def import_openapi_cases(
     if spec is None:
         if not payload.url:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Please provide url or spec")
+        validate_outbound_url(payload.url)
         try:
             spec = await run_in_threadpool(_fetch_openapi_spec, payload.url)
         except Exception as exc:

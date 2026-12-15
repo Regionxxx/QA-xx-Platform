@@ -11,7 +11,7 @@ if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
 from app.api.v1 import auth, cases, ci, dashboard, demo, executions, perf, projects, schedules, suites, ui_cases
-from app.core.config import settings
+from app.core.config import settings, validate_security_config
 from app.core.database import init_db
 from app.core.response import ok
 from app.services.scheduler_service import shutdown_scheduler, start_scheduler
@@ -19,6 +19,7 @@ from app.services.scheduler_service import shutdown_scheduler, start_scheduler
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    validate_security_config()
     await init_db()
     await start_scheduler()
     try:
@@ -35,7 +36,7 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=settings.CORS_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

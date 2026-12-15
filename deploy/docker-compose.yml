@@ -7,11 +7,20 @@ services:
     ports:
       - "8000:8000"
     environment:
-      - QA_JWT_SECRET_KEY=${QA_JWT_SECRET_KEY:-qa-xx-platform-prod-secret}
+      - QA_ENV=${QA_ENV:-prod}
+      - QA_JWT_SECRET_KEY=${QA_JWT_SECRET_KEY:?Set QA_JWT_SECRET_KEY in .env before starting}
       - QA_DATABASE_URL=${QA_DATABASE_URL:-sqlite+aiosqlite:////app/data/qa_platform.db}
+      - QA_CORS_ORIGINS=${QA_CORS_ORIGINS:-http://127.0.0.1:8080,http://localhost:8080}
+      - QA_BLOCK_PRIVATE_NETWORK=${QA_BLOCK_PRIVATE_NETWORK:-false}
+      - QA_ALLOWED_HOSTS=${QA_ALLOWED_HOSTS:-}
     volumes:
       - qa_data:/app/data
       - qa_screenshots:/app/backend/ui_screenshots
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:8000/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
     restart: unless-stopped
 
   frontend:
@@ -22,7 +31,8 @@ services:
     ports:
       - "8080:80"
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
     restart: unless-stopped
 
 volumes:

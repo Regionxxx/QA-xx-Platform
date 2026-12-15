@@ -6,6 +6,7 @@ from starlette.concurrency import run_in_threadpool
 from app.core.database import get_db
 from app.core.response import ok
 from app.core.security import get_current_user, require_roles
+from app.core.url_guard import validate_outbound_url
 from app.models.entities import Environment, Project, ScheduledTask, TestSuite, User
 from app.schemas.schemas import (
     ScheduledTaskCreate,
@@ -203,6 +204,7 @@ async def test_webhook(
     payload: WebhookTestRequest,
     _: User = Depends(require_roles("admin", "sdet")),
 ):
+    validate_outbound_url(payload.webhook_url.strip())
     success, detail = await run_in_threadpool(
         send_webhook_sync,
         payload.webhook_type,

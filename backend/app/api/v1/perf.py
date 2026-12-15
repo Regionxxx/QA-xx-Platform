@@ -6,6 +6,7 @@ from starlette.concurrency import run_in_threadpool
 from app.core.database import get_db
 from app.core.response import ok
 from app.core.security import get_current_user, require_roles
+from app.core.url_guard import validate_outbound_url
 from app.models.entities import PerfReport, PerfTask, Project, User
 from app.schemas.schemas import PerfTaskCreate
 from engine.perf_runner import generate_locustfile, run_load_test
@@ -72,6 +73,8 @@ async def create_perf_task(
     project = (await db.execute(select(Project).where(Project.id == project_id))).scalar_one_or_none()
     if not project:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found")
+
+    validate_outbound_url(payload.target_url.strip())
 
     task = PerfTask(
         project_id=project_id,
