@@ -75,6 +75,13 @@ class ApiDebugRequest(BaseModel):
     assertions: List[Dict[str, Any]] = Field(default_factory=list)
 
 
+class OpenApiImportRequest(BaseModel):
+    url: Optional[str] = None
+    spec: Optional[Dict[str, Any]] = None
+    path_prefix: str = ""
+    overwrite: bool = False
+
+
 class TestSuiteCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=128)
     description: str = ""

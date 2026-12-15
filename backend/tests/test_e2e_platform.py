@@ -215,3 +215,31 @@ def test_full_platform_e2e_flow(client: TestClient, sut_base_url: str):
     assert dash["suite_count"] == 1
     assert dash["report_count"] == 1
     assert dash["recent_pass_rate"] == 100.0
+
+    # 8. Test OpenAPI Import into a fresh project
+    p2_id = client.post(
+        "/api/v1/projects",
+        json={"name": "OpenAPI导入验证项目", "description": ""},
+        headers=auth_headers,
+    ).json()["data"]["id"]
+    openapi_spec = client.get("/openapi.json").json()
+
+    imp = client.post(
+        f"/api/v1/projects/{p2_id}/api-cases/import-openapi",
+        json={"spec": openapi_spec, "path_prefix": "/api/v1/demo"},
+        headers=auth_headers,
+    )
+    assert imp.status_code == 200
+    assert imp.json()["data"]["created"] == 3
+
+    # Re-importing without overwrite should skip all 3
+    imp2 = client.post(
+        f"/api/v1/projects/{p2_id}/api-cases/import-openapi",
+        json={"spec": openapi_spec, "path_prefix": "/api/v1/demo", "overwrite": False},
+        headers=auth_headers,
+    )
+    assert imp2.json()["data"]["skipped"] == 3
+
+    imported_cases = client.get(f"/api/v1/projects/{p2_id}/api-cases", headers=auth_headers).json()["data"]
+    paths = {c["path"] for c in imported_cases}
+    assert "/api/v1/demo/orders/{{order_id}}" in paths

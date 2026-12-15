@@ -72,6 +72,10 @@ export const api = {
   updateCase: (caseId: number, payload: any) => http.put<any, ApiResponse>(`/api-cases/${caseId}`, payload),
   deleteCase: (caseId: number) => http.delete<any, ApiResponse>(`/api-cases/${caseId}`),
   debugCase: (payload: any) => http.post<any, ApiResponse>('/api-cases/debug', payload),
+  importOpenApi: (
+    projectId: number,
+    payload: { url?: string; spec?: Record<string, any>; path_prefix?: string; overwrite?: boolean },
+  ) => http.post<any, ApiResponse>(`/projects/${projectId}/api-cases/import-openapi`, payload),
 
   // Suites
   listSuites: (projectId: number) => http.get<any, ApiResponse>(`/projects/${projectId}/suites`),
