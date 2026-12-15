@@ -1,66 +1,113 @@
 # QA-xx-Platform
 
-> 一站式**全链路质量效能平台**（接口自动化 + UI 自动化 + 性能测试 + CI/CD 集成），基于 **FastAPI + Vue 3 + Pytest** 构建，面向软件测试向测试开发转型与中小团队质量工程实战。
+> 一站式**全链路质量效能平台**（接口自动化 + Playwright UI 自动化 + 高并发性能压测 + 定时巡检告警 + CI/CD 质量门禁 + 4 角色 RBAC），基于 **FastAPI + Vue 3 + Pytest** 构建，支持 **Docker 一键部署** 与本地零外部依赖启动。
 
-## 核心能力规划
+[![Linux CI](https://github.com/Regionxxx/QA-xx-Platform/actions/workflows/ci.yml/badge.svg)](https://github.com/Regionxxx/QA-xx-Platform/actions/workflows/ci.yml)
+![Python](https://img.shields.io/badge/Python-3.8%2B%20%7C%203.11-blue)
+![Vue](https://img.shields.io/badge/Vue-3.5%20%2B%20Element%20Plus-42b883)
+![License](https://img.shields.io/badge/License-MIT-green)
 
-| 模块 | 核心功能 | 规划阶段 |
-| :--- | :--- | :--- |
-| **项目管理与基础底座** | 项目/环境配置、全局变量、用户权限（RBAC）、操作审计 | Phase 1 (MVP) |
-| **接口自动化测试** | 接口管理、在线调试、多步骤场景编排、变量提取与断言、Pytest 执行引擎 | Phase 1 (MVP) |
-| **测试报告与定时调度** | 实时执行日志、可视化测试报告、Cron 定时任务、企微/钉钉/飞书告警 | Phase 2 |
-| **UI 自动化测试** | 基于 Playwright 的 Web 自动化用例编排、元素库管理、失败自动截图/录屏 | Phase 3 |
-| **性能测试集成** | 基于 Locust 的压测脚本托管、并发梯度配置、TPS/RT/错误率监控 | Phase 4 |
-| **CI/CD 与质量门禁** | Webhook / GitHub Actions / Jenkins 触发、质量红线拦截、效能度量看板 | Phase 5 |
+---
 
-## 技术栈选型
+## 核心特性
 
-- **后端服务 (`backend/`)**：Python 3.11+ / FastAPI / SQLAlchemy 2.0 (Async) / Pydantic v2 / Alembic
-- **前端应用 (`frontend/`)**：Vue 3 / TypeScript / Vite / Element Plus / Pinia / ECharts
-- **测试执行引擎 (`engine/`)**：Pytest + httpx/requests（接口）、Playwright（UI）、Locust（性能）
-- **数据存储**：SQLite（本地零配置开发）/ MySQL 8.0（生产部署）、Redis（任务队列与实时日志）
-- **部署与集成 (`deploy/`)**：Docker / Docker Compose / GitHub Actions
+| 模块 | 已实现能力 |
+| :--- | :--- |
+| **工作台质量看板** | 支持「当前项目 / 全部项目」视图一键切换、5 卡等宽 KPI 指标、ECharts 暗黑模式自适应双图（通过率趋势 + 执行耗时） |
+| **接口自动化测试** | Pytest + httpx 执行引擎、`{{var}}` 模板变量、JSONPath/Header/正则提取、可视化断言表单、**Swagger/OpenAPI 一键导入**、三层作用域隔离的个人调试变量池、用例克隆 |
+| **UI 自动化测试** | Playwright 关键字步骤编排（9 种动作）、自动复用系统浏览器或 Linux 无头 Chromium、**失败自动全页截图**与鉴权预览、内置 HTML 演示靶场 |
+| **性能压测中心** | 异步高并发压测引擎（1~200 并发）、RPS / Avg / P50 / P95 / P99 / 错误率实时采集、ECharts 双轴曲线、**一键导出标准 Locust 脚本** |
+| **定时巡检与告警** | APScheduler 5 位 Cron 调度、启停控制、失败自动重跑（0~3 次）、钉钉 / 企业微信 / 飞书 / 自定义 Webhook 告警与连通性测试 |
+| **CI/CD 质量门禁** | 开放 `POST /api/v1/ci/gate` 接口，通过率低于阈值返回 `HTTP 422` 自动阻断发布；配套 GitHub Actions Ubuntu Linux 自动 CI |
+| **企业级安全与 RBAC** | 4 角色权限体系（`admin / sdet / tester / viewer`）、越权 `403` 拦截、环境变量预置初始管理员、`QA_ENV=prod` 强密钥校验、可开关 SSRF 出站防护、报告敏感请求头自动脱敏 |
+| **现代研发效能 UI** | 亮 / 暗双主题无缝切换、可折叠分组侧边栏、Element Plus 全站中文化、SaaS 分屏登录页 |
+
+---
+
+## 快速开始
+
+### 方式一：Docker Compose 一键部署（推荐，Linux / macOS / Windows 通用）
+
+```bash
+git clone https://github.com/Regionxxx/QA-xx-Platform.git
+cd QA-xx-Platform
+
+# 1. 复制环境变量模板并修改 QA_JWT_SECRET_KEY 与初始管理员密码
+cp .env.example .env
+
+# 2. 构建并后台启动（含健康检查与数据卷持久化）
+cd deploy
+docker compose up -d --build
+```
+
+启动完成后访问：
+- **平台前端**：`http://127.0.0.1:8080`
+- **后端 Swagger 接口文档**：`http://127.0.0.1:8000/docs`
+
+### 方式二：本地源码开发启动（零外部数据库依赖）
+
+> 默认使用 SQLite（WAL 模式 + 自动开启外键级联），无需预先安装 MySQL 或 Redis。
+
+1. **启动后端（Python 3.8+ / 推荐 3.11）**：
+   ```bash
+   python -m venv .venv
+   # Windows: .venv\Scripts\activate  |  Linux/macOS: source .venv/bin/activate
+   pip install -r backend/requirements.txt
+   # Linux 服务器执行 UI 自动化前需安装无头浏览器：
+   # playwright install --with-deps chromium
+   uvicorn app.main:app --app-dir backend --reload --port 8000
+   ```
+2. **启动前端（Node.js 20+）**：
+   ```bash
+   cd frontend
+   npm install
+   npm run dev
+   ```
+3. 浏览器打开 `http://127.0.0.1:5173`，首个注册账号将自动成为 **`admin（测试经理）`**（或通过 `.env` 的 `QA_INIT_ADMIN_USERNAME/PASSWORD` 预置）。
+
+---
+
+## 运行自动化测试
+
+```bash
+# Linux / macOS
+PYTHONPATH=. pytest engine/tests backend/tests -v
+
+# Windows PowerShell
+$env:PYTHONPATH="."; .\.venv\Scripts\python.exe -m pytest engine/tests backend/tests -v
+```
+
+测试覆盖：接口执行引擎、Playwright 无头浏览器与失败截图、全链路 E2E（注册登录 / OpenAPI 导入 / 套件执行 / 定时触发与 Webhook / 压测与 Locust 导出 / CI 门禁 / RBAC 403 / 跨项目隔离 / 生产密钥与 SSRF 防护）。
+
+---
+
+## 技术栈
+
+- **后端**：Python / FastAPI / SQLAlchemy 2.0 (Async) / Pydantic v2 / PyJWT / APScheduler
+- **前端**：Vue 3 / TypeScript / Vite / Element Plus (Dark Mode + zh-CN) / Pinia / ECharts
+- **执行引擎**：Pytest + httpx（接口）、Playwright（UI）、AsyncIO + Locust 导出（性能）
+- **数据存储**：默认 SQLite（本地/单机零配置），可通过 `QA_DATABASE_URL` 环境变量切换 MySQL 8.0
+- **工程与部署**：Docker / Docker Compose / Nginx / GitHub Actions (Ubuntu Linux CI)
+
+---
 
 ## 目录结构
 
 ```text
 QA-xx-Platform/
-├── docs/                     # 产品定制、架构设计与迭代规划文档
-│   ├── 01-product-design.md  # 产品需求与功能定制文档 (PRD)
-│   └── 02-roadmap.md         # 分阶段研发路线图
-├── backend/                  # FastAPI 后端服务
-├── frontend/                 # Vue 3 前端工程
-├── engine/                   # 独立测试执行引擎 (Pytest / Playwright / Locust)
-├── deploy/                   # Docker Compose 与 CI/CD 部署配置
-├── .gitignore
-├── LICENSE
+├── .github/workflows/ci.yml  # Ubuntu Linux CI（全量测试 + 前端构建）
+├── backend/                  # FastAPI 后端服务与端到端/安全测试
+├── engine/                   # 独立执行引擎（api_runner / ui_runner / perf_runner）
+├── frontend/                 # Vue 3 + TypeScript + Element Plus 前端应用
+├── deploy/                   # Dockerfiles、Nginx 与 Docker Compose 编排
+├── docs/                     # 产品定制文档 (PRD)、架构设计与路线图
+├── .env.example              # 生产环境变量配置模板
 └── README.md
 ```
 
 ## 文档导航
 
 - [产品定制文档 (PRD v1.0)](./docs/01-product-design.md)
-- [分阶段研发路线图](./docs/02-roadmap.md)
-- [系统架构与数据库设计 (v1.0)](./docs/03-architecture-and-db.md)
-
-## 当前进度
-
-- [x] **Phase 0**：仓库初始化、工程目录规范、产品定制 (PRD v1.0) 与系统架构/数据库/API 契约设计
-- [x] **Phase 1**：MVP 基础底座 + Pytest 接口执行引擎 + FastAPI 后端 + Vue 3 前端界面 + OpenAPI 导入与三层变量隔离
-- [x] **Phase 2**：APScheduler Cron 定时巡检 + 失败重跑 + 钉钉/企微/飞书 Webhook 告警 + 工作台 ECharts 质量趋势看板
-- [x] **Phase 3**：Playwright UI 自动化模块（关键字步骤编排、自动复用系统浏览器、失败自动截图留痕与内置 HTML 靶场）
-- [x] **Phase 4**：性能压测中心（异步高并发压测引擎、RPS/P95/P99 ECharts 曲线与标准 Locust 脚本导出）
-- [x] **Phase 5**：CI/CD 质量门禁 (`POST /api/v1/ci/gate`)、GitHub Actions Ubuntu Linux CI 与 Docker Compose 一键部署
-
-## 本地一键启动（Phase 1 MVP）
-
-1. **启动后端服务（端口 8000）**：
-   ```powershell
-   .\.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir backend --reload --port 8000
-   ```
-2. **启动前端应用（端口 5173）**：
-   ```powershell
-   cd frontend
-   npm.cmd run dev
-   ```
-3. 浏览器访问 `http://127.0.0.1:5173` 注册并登录，即可使用内置演示靶场（`http://127.0.0.1:8000/api/v1/demo/*`）体验完整接口自动化闭环。
+- [分阶段研发路线图 (Phase 0 ~ Phase 5 全部完成)](./docs/02-roadmap.md)
+- [系统架构、数据库 ER 模型与三层变量隔离设计](./docs/03-architecture-and-db.md)
+- [Docker 与 CI/CD 部署说明](./deploy/README.md)
