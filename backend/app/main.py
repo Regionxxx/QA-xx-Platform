@@ -10,16 +10,21 @@ _REPO_ROOT = str(Path(__file__).resolve().parents[2])
 if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
-from app.api.v1 import auth, cases, dashboard, demo, executions, projects, suites
+from app.api.v1 import auth, cases, dashboard, demo, executions, projects, schedules, suites
 from app.core.config import settings
 from app.core.database import init_db
 from app.core.response import ok
+from app.services.scheduler_service import shutdown_scheduler, start_scheduler
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     await init_db()
-    yield
+    await start_scheduler()
+    try:
+        yield
+    finally:
+        shutdown_scheduler()
 
 
 app = FastAPI(
@@ -43,9 +48,23 @@ for _router in (
     cases.router,
     suites.router,
     executions.router,
+    schedules.router,
     demo.router,
 ):
     app.include_router(_router, prefix=settings.API_V1_PREFIX)
+
+
+@app.get("/", tags=["Root"])
+async def root():
+    return ok(
+        {
+            "service": settings.PROJECT_NAME,
+            "version": settings.VERSION,
+            "docs_url": "/docs",
+            "health_url": "/health",
+        },
+        message="QA-xx-Platform API is running",
+    )
 
 
 @app.get("/health", tags=["Health"])

@@ -94,4 +94,15 @@ export const api = {
   }) => http.post<any, ApiResponse>('/executions/run', payload),
   listReports: (projectId: number) => http.get<any, ApiResponse>(`/projects/${projectId}/reports`),
   getReport: (reportId: number) => http.get<any, ApiResponse>(`/reports/${reportId}`),
+
+  // Scheduled Tasks & Webhooks
+  listSchedules: (projectId: number) => http.get<any, ApiResponse>(`/projects/${projectId}/schedules`),
+  createSchedule: (projectId: number, payload: any) =>
+    http.post<any, ApiResponse>(`/projects/${projectId}/schedules`, payload),
+  updateSchedule: (taskId: number, payload: any) => http.put<any, ApiResponse>(`/schedules/${taskId}`, payload),
+  toggleSchedule: (taskId: number) => http.patch<any, ApiResponse>(`/schedules/${taskId}/toggle`),
+  deleteSchedule: (taskId: number) => http.delete<any, ApiResponse>(`/schedules/${taskId}`),
+  triggerSchedule: (taskId: number) => http.post<any, ApiResponse>(`/schedules/${taskId}/trigger`),
+  testWebhook: (payload: { webhook_type: string; webhook_url: string }) =>
+    http.post<any, ApiResponse>('/schedules/test-webhook', payload),
 }

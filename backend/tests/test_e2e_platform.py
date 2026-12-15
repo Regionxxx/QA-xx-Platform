@@ -29,6 +29,7 @@ from app.main import app  # noqa: E402
 
 class _MockSUTHandler(BaseHTTPRequestHandler):
     orders = {}
+    webhooks = []
 
     def log_message(self, format, *args):  # noqa: A002
         return
@@ -60,6 +61,11 @@ class _MockSUTHandler(BaseHTTPRequestHandler):
             self._send_json(201, {"code": 0, "data": order})
             return
 
+        if self.path == "/webhook":
+            self.webhooks.append(data)
+            self._send_json(200, {"received": True})
+            return
+
         self._send_json(404, {"detail": "not found"})
 
     def do_GET(self):
@@ -73,6 +79,11 @@ class _MockSUTHandler(BaseHTTPRequestHandler):
                 self._send_json(404, {"detail": "order not found"})
                 return
             self._send_json(200, {"code": 0, "data": order})
+            return
+
+        if self.path == "/webhook":
+            self.webhooks.append(data)
+            self._send_json(200, {"received": True})
             return
 
         self._send_json(404, {"detail": "not found"})
@@ -243,3 +254,41 @@ def test_full_platform_e2e_flow(client: TestClient, sut_base_url: str):
     imported_cases = client.get(f"/api/v1/projects/{p2_id}/api-cases", headers=auth_headers).json()["data"]
     paths = {c["path"] for c in imported_cases}
     assert "/api/v1/demo/orders/{{order_id}}" in paths
+
+    # 9. Test Phase 2 Scheduled Task + Webhook Alert + Dashboard Trend
+    wh_url = f"{sut_base_url}/webhook"
+    test_wh = client.post(
+        "/api/v1/schedules/test-webhook",
+        json={"webhook_type": "custom", "webhook_url": wh_url},
+        headers=auth_headers,
+    )
+    assert test_wh.status_code == 200
+    assert len(_MockSUTHandler.webhooks) == 1
+
+    sched = client.post(
+        f"/api/v1/projects/{project_id}/schedules",
+        json={
+            "name": "每5分钟核心冒烟巡检",
+            "suite_id": suite_id,
+            "env_id": env_id,
+            "cron_expr": "*/5 * * * *",
+            "is_enabled": True,
+            "retry_count": 1,
+            "webhook_type": "custom",
+            "webhook_url": wh_url,
+            "notify_on": "always",
+        },
+        headers=auth_headers,
+    )
+    assert sched.status_code == 200
+    sched_id = sched.json()["data"]["id"]
+
+    trig = client.post(f"/api/v1/schedules/{sched_id}/trigger", headers=auth_headers)
+    assert trig.status_code == 200
+    assert trig.json()["data"]["report_id"] is not None
+    assert len(_MockSUTHandler.webhooks) == 2
+    assert _MockSUTHandler.webhooks[-1]["event"] == "qa_execution_finished"
+
+    dash2 = client.get("/api/v1/dashboard/summary", headers=auth_headers).json()["data"]
+    assert dash2["active_schedule_count"] == 1
+    assert len(dash2["trend"]) >= 2

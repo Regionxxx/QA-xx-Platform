@@ -104,3 +104,33 @@ class ExecutionRunRequest(BaseModel):
     variables: Dict[str, Any] = Field(default_factory=dict)
     trigger_type: str = "manual"
     use_pytest: Optional[bool] = None
+    retry_count: int = Field(default=0, ge=0, le=3)
+
+
+class ScheduledTaskCreate(BaseModel):
+    name: str = Field(..., min_length=1, max_length=128)
+    suite_id: int
+    env_id: int
+    cron_expr: str = Field(..., min_length=5, max_length=64)
+    is_enabled: bool = True
+    retry_count: int = Field(default=0, ge=0, le=3)
+    webhook_type: str = Field(default="none")
+    webhook_url: str = Field(default="")
+    notify_on: str = Field(default="on_failure")
+
+
+class ScheduledTaskUpdate(BaseModel):
+    name: Optional[str] = None
+    suite_id: Optional[int] = None
+    env_id: Optional[int] = None
+    cron_expr: Optional[str] = None
+    is_enabled: Optional[bool] = None
+    retry_count: Optional[int] = Field(default=None, ge=0, le=3)
+    webhook_type: Optional[str] = None
+    webhook_url: Optional[str] = None
+    notify_on: Optional[str] = None
+
+
+class WebhookTestRequest(BaseModel):
+    webhook_type: str = Field(default="custom")
+    webhook_url: str = Field(..., min_length=1)

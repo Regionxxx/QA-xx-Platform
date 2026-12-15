@@ -37,6 +37,10 @@
           <el-icon><Collection /></el-icon>
           <span>测试套件</span>
         </el-menu-item>
+        <el-menu-item index="/schedules">
+          <el-icon><Timer /></el-icon>
+          <span>定时巡检</span>
+        </el-menu-item>
         <el-menu-item index="/reports">
           <el-icon><DocumentChecked /></el-icon>
           <span>测试报告</span>
@@ -81,6 +85,7 @@ import {
   DocumentChecked,
   FolderOpened,
   Setting,
+  Timer,
 } from '@element-plus/icons-vue'
 import { useAppStore } from '@/stores/app'
 
