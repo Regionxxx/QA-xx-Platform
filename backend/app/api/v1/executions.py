@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
+from starlette.concurrency import run_in_threadpool
 
 from app.core.config import settings
 from app.core.database import get_db
@@ -131,7 +132,7 @@ async def run_execution(
     }
 
     use_pytest = settings.USE_PYTEST_RUNNER if payload.use_pytest is None else payload.use_pytest
-    result = run_plan(plan, use_pytest=use_pytest)
+    result = await run_in_threadpool(run_plan, plan, use_pytest)
 
     report.status = result["status"]
     report.total = result["total"]

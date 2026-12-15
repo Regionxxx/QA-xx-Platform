@@ -3,6 +3,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
 
 from app.core.database import get_db
 from app.core.response import ok
@@ -129,8 +130,9 @@ async def debug_request(
         merged_vars.update(context_vars)
         context_vars = merged_vars
 
-    detail = execute_single_request(
-        case_spec={
+    detail = await run_in_threadpool(
+        execute_single_request,
+        {
             "id": 0,
             "name": "Online Debug",
             "method": payload.method.upper(),
@@ -141,8 +143,8 @@ async def debug_request(
             "extractors": payload.extractors,
             "assertions": payload.assertions,
         },
-        base_url=base_url,
-        env_headers=env_headers,
-        context_vars=context_vars,
+        base_url,
+        env_headers,
+        context_vars,
     )
     return ok(detail)

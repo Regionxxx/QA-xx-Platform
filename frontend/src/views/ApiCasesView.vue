@@ -106,6 +106,15 @@
             <span>耗时 {{ debugResult.duration_ms }} ms</span>
           </div>
 
+          <el-alert
+            v-if="debugResult.error_message"
+            :title="debugResult.error_message"
+            type="error"
+            show-icon
+            :closable="false"
+            style="margin-bottom: 12px"
+          />
+
           <h4>响应快照</h4>
           <pre class="code-block">{{ JSON.stringify(debugResult.response_snapshot, null, 2) }}</pre>
 
