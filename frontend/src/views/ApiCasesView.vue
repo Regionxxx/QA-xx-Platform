@@ -200,13 +200,50 @@
         </div>
 
         <el-card shadow="never" body-style="padding: 12px">
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px">
-            <span style="font-size: 12px; font-weight: 600; color: #334155">
-              调试会话变量（自动接力上次提取的变量，可手动编辑覆盖）
-            </span>
-            <el-button link type="danger" size="small" @click="clearSessionVars">清空变量</el-button>
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; flex-wrap: wrap; gap: 6px">
+            <div style="display: flex; align-items: center; gap: 8px">
+              <span style="font-size: 12px; font-weight: 600; color: #334155">个人调试变量池</span>
+              <el-tag size="small" type="info" effect="plain">{{ debugScopeLabel }}</el-tag>
+            </div>
+            <div style="display: flex; align-items: center; gap: 10px">
+              <el-switch
+                v-model="autoSaveExtracted"
+                size="small"
+                active-text="自动写入提取变量"
+                inactive-text="仅手动"
+              />
+              <el-button link type="primary" size="small" @click="addManualDebugVar">+ 添加</el-button>
+              <el-button link type="danger" size="small" @click="clearSessionVars">清空本环境</el-button>
+            </div>
           </div>
-          <el-input v-model="debugVarsText" type="textarea" :rows="2" placeholder='{"tok": "demo-sut-token-2026"}' />
+
+          <div v-if="debugVarsList.length === 0" class="empty-rule-tip" style="padding: 10px; font-size: 12px">
+            当前环境调试池为空（不会影响团队共享环境变量，切换项目或环境会自动隔离）
+          </div>
+          <el-table v-else :data="debugVarsList" size="small" border max-height="180">
+            <el-table-column label="变量名" width="130">
+              <template #default="{ row }">
+                <el-input v-model="row.key" size="small" placeholder="变量名" @change="persistDebugVars" />
+              </template>
+            </el-table-column>
+            <el-table-column label="当前值" min-width="150">
+              <template #default="{ row }">
+                <el-input v-model="row.value" size="small" placeholder="值" @change="persistDebugVars" />
+              </template>
+            </el-table-column>
+            <el-table-column label="来源" width="120">
+              <template #default="{ row }">
+                <el-tag size="small" :type="row.source === '手动添加' ? 'info' : 'success'" effect="plain">
+                  {{ row.source }}
+                </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="操作" width="64">
+              <template #default="{ $index }">
+                <el-button link type="danger" size="small" @click="removeDebugVar($index)">删除</el-button>
+              </template>
+            </el-table-column>
+          </el-table>
         </el-card>
 
         <div v-if="debugResult">
@@ -254,7 +291,7 @@
 </template>
 
 <script setup lang="ts">
-import { reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { api } from '@/api/client'
 import { useAppStore } from '@/stores/app'
@@ -270,6 +307,12 @@ interface AssertionRow {
   expr: string
   operator: string
   expectedText: string
+}
+
+interface DebugVarItem {
+  key: string
+  value: string
+  source: string
 }
 
 const store = useAppStore()
@@ -306,7 +349,35 @@ const debugLoading = ref(false)
 const debugTarget = ref<any>(null)
 const debugEnvId = ref<number | null>(null)
 const debugResult = ref<any>(null)
-const debugVarsText = ref(localStorage.getItem('qa_debug_vars') || '{}')
+const autoSaveExtracted = ref(true)
+const debugVarsList = ref<DebugVarItem[]>([])
+
+const debugScopeKey = computed(() => {
+  const uid = store.user?.id || 'anon'
+  const pid = store.currentProjectId || 'none'
+  const eid = debugEnvId.value || 'noenv'
+  return `qa_debug_vars:${uid}:${pid}:${eid}`
+})
+
+const debugScopeLabel = computed(() => {
+  const env = environments.value.find((e) => e.id === debugEnvId.value)
+  return `仅个人 · 环境 ${env ? env.name : '未选'}`
+})
+
+function loadDebugVars() {
+  try {
+    const raw = localStorage.getItem(debugScopeKey.value)
+    debugVarsList.value = raw ? JSON.parse(raw) : []
+  } catch {
+    debugVarsList.value = []
+  }
+}
+
+function persistDebugVars() {
+  localStorage.setItem(debugScopeKey.value, JSON.stringify(debugVarsList.value))
+}
+
+watch(debugScopeKey, loadDebugVars, { immediate: true })
 
 function methodTagType(m: string) {
   if (m === 'GET') return 'success'
@@ -492,26 +563,37 @@ async function handleImportOpenApi() {
   }
 }
 
+function addManualDebugVar() {
+  debugVarsList.value.push({ key: '', value: '', source: '手动添加' })
+  persistDebugVars()
+}
+
+function removeDebugVar(index: number) {
+  debugVarsList.value.splice(index, 1)
+  persistDebugVars()
+}
+
 function clearSessionVars() {
-  debugVarsText.value = '{}'
-  localStorage.setItem('qa_debug_vars', '{}')
-  ElMessage.info('已清空调试会话变量')
+  debugVarsList.value = []
+  localStorage.removeItem(debugScopeKey.value)
+  ElMessage.info('已清空当前环境的调试变量池')
 }
 
 function openDebug(row: any) {
   debugTarget.value = row
   debugResult.value = null
+  loadDebugVars()
   debugVisible.value = true
 }
 
 async function runDebug() {
   if (!debugTarget.value) return
-  let extraVars: Record<string, any> = {}
-  try {
-    extraVars = JSON.parse(debugVarsText.value || '{}')
-  } catch {
-    ElMessage.error('调试会话变量必须是合法的 JSON 对象')
-    return
+  const extraVars: Record<string, any> = {}
+  for (const item of debugVarsList.value) {
+    const k = item.key.trim()
+    if (k) {
+      extraVars[k] = parseExpectedValue(item.value)
+    }
   }
 
   debugLoading.value = true
@@ -529,13 +611,23 @@ async function runDebug() {
     })
     debugResult.value = res.data
 
-    // Automatically relay extracted variables into the session debug pool
+    // Relay extracted variables only when auto-save switch is enabled
     const extracted = res.data?.extracted_vars || {}
-    if (Object.keys(extracted).length > 0) {
-      const merged = { ...extraVars, ...extracted }
-      debugVarsText.value = JSON.stringify(merged, null, 2)
-      localStorage.setItem('qa_debug_vars', debugVarsText.value)
-      ElMessage.success(`已提取并暂存变量：${Object.keys(extracted).join(', ')}`)
+    const extractedKeys = Object.keys(extracted)
+    if (autoSaveExtracted.value && extractedKeys.length > 0) {
+      const sourceName = debugTarget.value.name || '调试提取'
+      for (const [k, v] of Object.entries(extracted)) {
+        const valStr = typeof v === 'object' ? JSON.stringify(v) : String(v)
+        const existing = debugVarsList.value.find((item) => item.key === k)
+        if (existing) {
+          existing.value = valStr
+          existing.source = sourceName
+        } else {
+          debugVarsList.value.push({ key: k, value: valStr, source: sourceName })
+        }
+      }
+      persistDebugVars()
+      ElMessage.success(`已写入当前环境调试池：${extractedKeys.join(', ')}`)
     }
   } finally {
     debugLoading.value = false
