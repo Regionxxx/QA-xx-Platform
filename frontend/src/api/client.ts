@@ -115,4 +115,13 @@ export const api = {
   runUiCase: (caseId: number, payload?: { headless?: boolean; base_url?: string }) =>
     http.post<any, ApiResponse>(`/ui-cases/${caseId}/run`, payload || {}),
   listUiReports: (projectId: number) => http.get<any, ApiResponse>(`/projects/${projectId}/ui-reports`),
+
+  // Performance Testing
+  listPerfTasks: (projectId: number) => http.get<any, ApiResponse>(`/projects/${projectId}/perf-tasks`),
+  createPerfTask: (projectId: number, payload: any) =>
+    http.post<any, ApiResponse>(`/projects/${projectId}/perf-tasks`, payload),
+  deletePerfTask: (taskId: number) => http.delete<any, ApiResponse>(`/perf-tasks/${taskId}`),
+  runPerfTask: (taskId: number) => http.post<any, ApiResponse>(`/perf-tasks/${taskId}/run`),
+  exportLocustfile: (taskId: number) => http.get<any, ApiResponse>(`/perf-tasks/${taskId}/locustfile`),
+  listPerfReports: (projectId: number) => http.get<any, ApiResponse>(`/projects/${projectId}/perf-reports`),
 }

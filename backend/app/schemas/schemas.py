@@ -155,3 +155,22 @@ class UiCaseUpdate(BaseModel):
 class UiRunRequest(BaseModel):
     headless: Optional[bool] = None
     base_url: str = ""
+
+
+class PerfTaskCreate(BaseModel):
+    name: str = Field(..., min_length=1, max_length=128)
+    method: str = Field(default="GET")
+    target_url: str = Field(..., min_length=1, max_length=512)
+    headers: Dict[str, Any] = Field(default_factory=dict)
+    body: Optional[Any] = None
+    users: int = Field(default=10, ge=1, le=200)
+    duration_seconds: int = Field(default=5, ge=1, le=60)
+    spawn_rate: float = Field(default=5.0, gt=0)
+
+
+class CiGateRequest(BaseModel):
+    project_id: int
+    env_id: int
+    suite_id: int
+    min_pass_rate: float = Field(default=100.0, ge=0.0, le=100.0)
+    retry_count: int = Field(default=0, ge=0, le=3)

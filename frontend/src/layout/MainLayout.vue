@@ -37,6 +37,10 @@
           <el-icon><Monitor /></el-icon>
           <span>UI 自动化</span>
         </el-menu-item>
+        <el-menu-item index="/perf">
+          <el-icon><Odometer /></el-icon>
+          <span>性能压测</span>
+        </el-menu-item>
         <el-menu-item index="/suites">
           <el-icon><Collection /></el-icon>
           <span>测试套件</span>
@@ -89,6 +93,7 @@ import {
   DocumentChecked,
   FolderOpened,
   Monitor,
+  Odometer,
   Setting,
   Timer,
 } from '@element-plus/icons-vue'

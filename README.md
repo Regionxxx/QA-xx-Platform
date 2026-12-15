@@ -49,7 +49,8 @@ QA-xx-Platform/
 - [x] **Phase 1**：MVP 基础底座 + Pytest 接口执行引擎 + FastAPI 后端 + Vue 3 前端界面 + OpenAPI 导入与三层变量隔离
 - [x] **Phase 2**：APScheduler Cron 定时巡检 + 失败重跑 + 钉钉/企微/飞书 Webhook 告警 + 工作台 ECharts 质量趋势看板
 - [x] **Phase 3**：Playwright UI 自动化模块（关键字步骤编排、自动复用系统浏览器、失败自动截图留痕与内置 HTML 靶场）
-- [ ] **Phase 4**：Locust 性能压测模块接入（下一阶段）
+- [x] **Phase 4**：性能压测中心（异步高并发压测引擎、RPS/P95/P99 ECharts 曲线与标准 Locust 脚本导出）
+- [x] **Phase 5**：CI/CD 质量门禁 (`POST /api/v1/ci/gate`)、GitHub Actions Ubuntu Linux CI 与 Docker Compose 一键部署
 
 ## 本地一键启动（Phase 1 MVP）
 

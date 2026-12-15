@@ -1,0 +1,30 @@
+services:
+  backend:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.backend
+    container_name: qa-xx-backend
+    ports:
+      - "8000:8000"
+    environment:
+      - QA_JWT_SECRET_KEY=${QA_JWT_SECRET_KEY:-qa-xx-platform-prod-secret}
+      - QA_DATABASE_URL=${QA_DATABASE_URL:-sqlite+aiosqlite:////app/data/qa_platform.db}
+    volumes:
+      - qa_data:/app/data
+      - qa_screenshots:/app/backend/ui_screenshots
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.frontend
+    container_name: qa-xx-frontend
+    ports:
+      - "8080:80"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  qa_data:
+  qa_screenshots:

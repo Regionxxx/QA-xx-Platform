@@ -292,3 +292,40 @@ def test_full_platform_e2e_flow(client: TestClient, sut_base_url: str):
     dash2 = client.get("/api/v1/dashboard/summary", headers=auth_headers).json()["data"]
     assert dash2["active_schedule_count"] == 1
     assert len(dash2["trend"]) >= 2
+
+    # 10. Test Phase 4 Performance Load Test + Locustfile Export
+    perf_task = client.post(
+        f"/api/v1/projects/{project_id}/perf-tasks",
+        json={
+            "name": "登录压测验证",
+            "method": "POST",
+            "target_url": f"{sut_base_url}/api/v1/demo/login",
+            "body": {"username": "perf_bot"},
+            "users": 4,
+            "duration_seconds": 2,
+            "spawn_rate": 4,
+        },
+        headers=auth_headers,
+    )
+    assert perf_task.status_code == 200
+    perf_id = perf_task.json()["data"]["id"]
+
+    perf_run = client.post(f"/api/v1/perf-tasks/{perf_id}/run", headers=auth_headers)
+    assert perf_run.status_code == 200
+    perf_data = perf_run.json()["data"]
+    assert perf_data["total_requests"] > 0
+    assert perf_data["error_rate"] == 0.0
+    assert perf_data["rps"] > 0
+
+    locust_resp = client.get(f"/api/v1/perf-tasks/{perf_id}/locustfile", headers=auth_headers)
+    assert locust_resp.status_code == 200
+    assert "class QALoadUser(HttpUser):" in locust_resp.json()["data"]["content"]
+
+    # 11. Test Phase 5 CI/CD Quality Gate
+    gate_resp = client.post(
+        "/api/v1/ci/gate",
+        json={"project_id": project_id, "env_id": env_id, "suite_id": suite_id, "min_pass_rate": 100.0},
+        headers=auth_headers,
+    )
+    assert gate_resp.status_code == 200
+    assert gate_resp.json()["data"]["gate_passed"] is True

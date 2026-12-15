@@ -184,3 +184,40 @@ class UiReport(Base):
     error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     steps_detail: Mapped[List[Dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class PerfTask(Base):
+    __tablename__ = "perf_tasks"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    method: Mapped[str] = mapped_column(String(16), default="GET", nullable=False)
+    target_url: Mapped[str] = mapped_column(String(512), nullable=False)
+    headers: Mapped[Dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    body: Mapped[Optional[Any]] = mapped_column(JSON, nullable=True)
+    users: Mapped[int] = mapped_column(Integer, default=10, nullable=False)
+    duration_seconds: Mapped[int] = mapped_column(Integer, default=5, nullable=False)
+    spawn_rate: Mapped[float] = mapped_column(Float, default=5.0, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class PerfReport(Base):
+    __tablename__ = "perf_reports"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    task_id: Mapped[Optional[int]] = mapped_column(ForeignKey("perf_tasks.id", ondelete="SET NULL"), nullable=True)
+    task_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False)
+    users: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    duration_seconds: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    total_requests: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    error_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    error_rate: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    rps: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    avg_rt_ms: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    p95_rt_ms: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    p99_rt_ms: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    timeline: Mapped[List[Dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)

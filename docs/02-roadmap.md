@@ -26,11 +26,12 @@
 - [x] 失败自动截图留痕 + 步骤级手动截图 + 静态截图预览接口与内置 HTML 演示靶场 (`/api/v1/demo/ui-page`)
 - [x] 前端可视化步骤编排器与 UI 执行报告抽屉 (`UiCasesView.vue`)
 
-## Phase 4：性能测试模块接入
-- [ ] Locust 压测任务封装与接口用例一键转压测
-- [ ] 压测核心指标（TPS / RT / P95 / 错误率）采集与图表展示
+## Phase 4：性能测试模块接入（已完成）
+- [x] 高并发异步压测引擎 (`engine/perf_runner/`)：支持 1~200 并发虚拟用户、孵化率梯度、RPS/Avg/P95/P99/错误率采集
+- [x] 一键导出标准 Locust 分布式压测脚本 (`locustfile.py`)
+- [x] 前端性能压测中心与 ECharts 双轴 RPS/RT 曲线看板 (`PerfView.vue`)
 
-## Phase 5：CI/CD 集成与容器化交付
-- [ ] 开放 OpenAPI 供 GitHub Actions / Jenkins 触发回归与质量门禁校验
-- [ ] 质量效能大盘（趋势统计、不稳定用例识别）
-- [ ] Docker Compose 一键部署与完整演示环境搭建
+## Phase 5：CI/CD 集成与容器化交付（已完成）
+- [x] 开放 CI/CD 质量门禁接口 (`POST /api/v1/ci/gate`)，低于阈值自动返回 `HTTP 422` 阻断发布
+- [x] 跨平台换行符规范 (`.gitattributes`) 与 GitHub Actions Ubuntu Linux 自动 CI 流水线 (`.github/workflows/ci.yml`)
+- [x] Linux 生产级 Dockerfiles + Nginx 反向代理 + Docker Compose 一键部署 (`deploy/`)

@@ -8,6 +8,7 @@ import ApiCasesView from '@/views/ApiCasesView.vue'
 import SuitesView from '@/views/SuitesView.vue'
 import SchedulesView from '@/views/SchedulesView.vue'
 import UiCasesView from '@/views/UiCasesView.vue'
+import PerfView from '@/views/PerfView.vue'
 import ReportsView from '@/views/ReportsView.vue'
 
 const router = createRouter({
@@ -26,6 +27,7 @@ const router = createRouter({
         { path: 'suites', name: 'Suites', component: SuitesView },
         { path: 'schedules', name: 'Schedules', component: SchedulesView },
         { path: 'ui-cases', name: 'UiCases', component: UiCasesView },
+        { path: 'perf', name: 'Perf', component: PerfView },
         { path: 'reports', name: 'Reports', component: ReportsView },
       ],
     },
