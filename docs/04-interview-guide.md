@@ -1,49 +1,49 @@
-# QA-xx-Platform 架构设计复盘与测试开发面试指南
+# QA-xx-Platform 研发复盘与测试开发面试指南（AI 协同工程实战版）
 
-> 本文档提炼自 `QA-xx-Platform` 从 0 到 1 的真实研发与安全加固过程，旨在帮助开发者梳理核心架构决策、关键踩坑排障与高频测试开发（SDET）面试追问。
-
----
-
-## 一、30 秒电梯演讲（STAR 项目概述）
-
-- **背景 (Situation)**：传统测试团队存在“接口用 Postman、UI 跑本地脚本、压测单独起工具”的资产割裂痛点，功能测试同学维护纯代码脚本门槛高，且缺乏统一的定时巡检与 CI/CD 质量门禁。
-- **目标 (Task)**：从 0 到 1 独立设计并实现一套支持多人协作、开箱即用的**全链路质量效能平台**，打通「接口自动化 + Playwright UI 自动化 + 异步并发压测 + Cron 定时告警 + CI 门禁」。
-- **行动 (Action)**：
-  1. 采用 **FastAPI (Async SQLAlchemy 2.0) + Vue 3 (TypeScript) + 独立 `engine/` 执行层** 三层解耦架构；
-  2. 封装 Pytest 接口执行引擎（支持 `{{var}}` 关联提取、`{{$uuid}}`/`{{$timestamp}}` 动态函数、单用例 `dataset` 数据驱动与 OpenAPI 自动导入）、Playwright 关键字 UI 引擎（失败自动全页截图）及 AsyncIO 高并发压测引擎（支持导出标准 Locust 脚本）；
-  3. 落地 **三层变量作用域隔离**、**4 角色 RBAC 权限管控**、**可开关 SSRF 出站防护**与敏感请求头自动脱敏，并通过 **GitHub Actions (Ubuntu Linux) + Docker Compose** 实现跨平台持续集成与一键交付。
-- **结果 (Result)**：完整交付 8 大功能模块与 10 项端到端/安全回归测试套件，支持一键初始化全链路演示工程与 CI 质量红线（HTTP 422）自动阻断发布。
+> **核心定位**：不包装“纯手敲每一行 CRUD 样板代码”的过时叙事，而是坦诚、自信地展示 **AI-Native 测试开发工程师** 的真实价值——**AI 负责高效生成业务样板代码，而我作为产品设计者、架构把关人与质量守门员（Quality Gatekeeper），负责定义边界、发现 AI 盲区、主导隔离与安全架构、组织多模型交叉审计并完成跨平台工程验收。**
 
 ---
 
-## 二、核心技术难点与真实排障复盘（面试必讲一手故事）
+## 一、面试必考核心题：「这个平台你是配合 AI 搭建的吧？你在里面主要负责了什么？」
 
-### 难点 1：FastAPI 异步事件循环自死锁（实机踩坑与根治）
-- **现象**：在联调内置靶场接口时，前端调用 `POST /api/v1/api-cases/debug` 调试本机 `/api/v1/demo/login`，请求总是精确卡死 `15000ms` 后超时失败（`HTTP 0`）。
-- **根因定位**：FastAPI 的 `async def` 路由运行在单线程 `asyncio` 事件循环上，而早期执行引擎内部直接调用了同步阻塞的 `httpx.Client`（以及 `subprocess.run` 调起 Pytest）。当被测目标恰好也是当前 Uvicorn 实例时，事件循环被同步 I/O 阻塞，无法接收并处理发给自己的 `/demo/login` 请求，形成典型的**单事件循环自死锁**。
-- **解决方案**：使用 `starlette.concurrency.run_in_threadpool` 将同步 HTTP 调试、Pytest 子进程执行、Playwright 同步浏览器驱动与 Webhook 推送统一卸载到工作线程池，释放主事件循环，响应耗时从 15s 超时降至 `20ms` 以内。
+### 标准高分回答模板（1 分钟直接拿捏面试官）
 
-### 难点 2：多人协同与多环境切换下的「三层变量作用域隔离」
-- **痛点**：单步在线调试依赖前置登录 Token，若直接回写数据库环境变量，会导致多人协同互相覆盖；若仅存全局本地缓存，切换项目或从 `TEST` 切到 `STAGING` 环境时又会发生跨环境 Token 串味。
-- **架构解法**：设计严格的三层变量隔离与优先级覆盖模型：
-  1. **环境变量（团队共享，落库只读基准）**：单人在线调试绝不回写篡改；
-  2. **个人调试会话池（客户端按 `userId:projectId:envId` 分区隔离）**：记录变量来源用例，支持开关控制自动接力与单条清理，切项目/切环境自动隔离；
-  3. **套件运行态沙箱（服务端每次执行独立内存字典）**：每次触发套件或定时巡检均创建全新 `context_vars`，执行完毕即销毁，高并发零冲突。
-
-### 难点 3：测试平台的自身安全性加固（RBAC + SSRF + 脱敏）
-- **4 角色前后端双重 RBAC**：区分 `admin（测试经理）` / `sdet（测试开发）` / `tester（测试工程师）` / `viewer（研发/产品只读）`；公开注册禁止自选高权限角色，支持环境变量 `QA_INIT_ADMIN_*` 预置初始管理员防止抢注，前后端按钮显隐与 `HTTP 403` 严格对齐。
-- **可配置 SSRF 防护 (`url_guard.py`)**：测试平台天然需要向外发请求，公网部署存在探测内网与云元数据（`169.254.169.254`）的 SSRF 风险。通过 `QA_BLOCK_PRIVATE_NETWORK` 开关 + DNS 解析 IP 校验 + `QA_ALLOWED_HOSTS` 白名单，兼顾了公网部署安全与内网测试灵活性。
-- **敏感数据保护**：测试报告落库前自动将 `Authorization`、`Cookie`、`X-Api-Key` 等请求头脱敏为 `******`，UI 截图接口强制校验 JWT。
+> “是的，这个项目我是采用 **AI 协同研发（AI-Assisted Engineering）** 模式落地的。前端 Vue 3 组件和后端常规 CRUD 样板代码主要由 AI Agent 辅助生成，这让我能把精力集中在**测试开发最核心的架构设计、边界治理和质量验收**上。具体来说，我主导了 AI 无法替代的 **5 项核心工作**：
+>
+> 1. **产品定义与演进拆解**：结合我之前做云管平台测试的痛点，定义了 Phase 0 到 Phase 5 的迭代边界（先跑通接口 MVP 与 OpenAPI 导入/数据驱动，再扩展定时告警、Playwright UI、并发压测与 CI 门禁），控制架构轻量化、零外部重依赖。
+> 2. **实机联调揪出 AI 单测盲区（运行时排障）**：AI 生成的后端代码在 Mock 单元测试里全绿通过，但我在实机联调在线调试本机靶场接口时，复现并定位了 `15秒精确超时` 的 **FastAPI 单线程异步事件循环同步 I/O 自死锁问题**，推动将同步 HTTP、Pytest 子进程和 Playwright 统一用 `run_in_threadpool` 卸载到线程池解决。
+> 3. **多人协同与跨环境隔离架构设计**：AI 初版把调试提取的变量直接写进全局 `localStorage`，我审查时指出这在**多项目切换、多环境（TEST/STAGING）切换和用例膨胀时会造成严重的变量串味与覆盖**，主导重构为『团队落库环境变量 $\to$ `userId:projectId:envId` 个人分区调试池 $\to$ 套件运行态独立沙箱』的三层变量隔离模型。
+> 4. **多模型红蓝交叉审计与安全加固拍板**：我没有盲信单一 AI 的产出，而是引入另一套模型对运行态系统做独立安全与交互审计，拦截了**公开注册自选角色提权、截图接口未鉴权、`/api-cases` 路由刷新被 Vite `/api` 代理误拦截 404、SQLite 默认未开启外键级联**等真实隐患。
+> 5. **生产安全与业务可用性的工程权衡**：面对审计提出的 SSRF 封禁内网 IP 建议，我结合测试平台必须访问公司内网测试环境的实际场景，没有一刀切封死，而是拍板设计了 `QA_BLOCK_PRIVATE_NETWORK` 分环境开关 + 白名单机制，以及 `QA_ENV=prod` 强密钥启动校验和 `.env` 预置初始管理员防抢注机制，并通过 **GitHub Actions Ubuntu Linux 云端流水线 + Docker Compose** 抹平了本地 Windows 开发与线上 Linux 部署的跨平台差异。”
 
 ---
 
-## 三、高频面试官追问参考回答
+## 二、为什么这套回答比“我从 0 到 1 手敲”强 10 倍？
 
-1. **问：为什么执行引擎 (`engine/`) 要和后端业务层 (`backend/`) 拆开，并且支持 Pytest 子进程驱动？**
-   - **答**：一是职责解耦，`engine/` 不依赖 FastAPI 或数据库，既能被 Web 接口调用，也能在命令行或未来分布式 Worker 节点独立运行；二是通过 Pytest 子进程隔离单次回归上下文，天然兼容 Pytest 的参数化、断言生态与退出码，后续接入 Allure 或分布式 Celery Worker 无需重写核心引擎。
+| 维度 | 传统说法（“我从0到1全手写”） | 你的真实实战说法（“我主导架构与质量闭环 + 驱动 AI 落地”） |
+| :--- | :--- | :--- |
+| **可信度** | 低（1.5 年测开很难独自手写全套 Vue3+TS+ECharts+FastAPI+Docker 且毫无破绽，易被深挖前端细节问倒） | **极高**（坦诚且完全贴合 2026 企业真实研发模式，每个案例都是你亲手踩坑和决策的一手细节） |
+| **体现的能力** | 仅体现“会写基础 CRUD 代码”（而这恰恰是现在最容易被 AI 替代的部分） | 体现**架构评审能力、并发/异步排障能力、安全边界意识（RBAC/SSRF/脱敏）、多模型交叉验证思维** |
+| **当被问到冷门前端细节时** | 容易卡壳露怯 | 可大方回答：“这块 ECharts / Element Plus 布局是由我定好交互口径（如项目/全局双视图联动、5 卡等宽与暗黑自适应），交由 AI 生成并通过 `vue-tsc` 构建和实机走查验收的，我的核心精力放在后端执行引擎与安全隔离上。” |
 
-2. **问：如果一个测试套件有 500 条用例或者压测要跑 10 分钟，你现在的架构怎么演进？**
-   - **答**：当前面向中小团队轻量化单机部署，采用线程池卸载 + 前端 150s 超时保证零外部依赖（不用强绑 Redis/MQ）。演进到大规模场景时，只需将 `POST /executions/run` 改为写入 `status=queued` 报告并投递到 **Redis + Celery/ARQ Worker** 立即返回 `202 Accepted` + `report_id`，前端通过轮询或 SSE/WebSocket 订阅实时执行进度与流式日志即可，数据库表结构甚至无需大改。
+---
 
-3. **问：本地在 Windows 开发，怎么保证部署到 Linux 服务器不会水土不服？**
-   - **答**：四层保障：① 代码层全量使用 `pathlib.Path`、`sys.executable` 与 `os.pathsep`；② Playwright 封装了 `chrome -> msedge -> bundled chromium` 自动降级策略；③ `.gitattributes` 强制全仓库 `LF` 换行符；④ 每次 `git push` 自动触发 GitHub Actions 的 `ubuntu-latest` 云端流水线跑完 10 项后端/引擎测试与前端构建，并通过 Linux 多阶段 `Dockerfile` + `docker-compose.yml` 固化运行环境。
+## 三、三大核心技术深挖（面试官追问细节时展开）
+
+### 1. FastAPI 异步事件循环自死锁排障细节
+- **触发链路**：前端点击「在线调试」 $\to$ `POST /api/v1/api-cases/debug`（`async def` 协程路由） $\to$ 早期直接同步调用 `httpx.Client().request("POST", "http://127.0.0.1:8000/api/v1/demo/login")`。
+- **为什么单测没测出来？**：因为单测用的是 `TestClient` + 独立线程的 `HTTPServer` Mock 靶场，端口不同、线程不同；而实机体验时靶场就在同一个 Uvicorn 单进程事件循环里，主循环被同步 `httpx` 卡住无法 accept 新连接，必现 15s 超时。
+- **修复与举一反三**：排查全链路所有在 `async def` 里调用同步阻塞的操作（在线调试、Pytest 子进程 `subprocess.run`、Playwright `sync_playwright`、Webhook 同步推送），统一用 `run_in_threadpool` 隔离到线程池。
+
+### 2. 多人协同「三层变量作用域隔离」与数据驱动引擎
+- **引擎能力**：在 `engine/api_runner/` 中实现了递归模板渲染，同时支持静态/提取变量 `{{token}}`、动态内置函数（`{{$uuid}}`、`{{$timestamp}}`、`{{$random_int}}` 解决唯一单号约束）以及单用例 `dataset` 多行参数化自动展开为 Pytest 参数化子步骤。
+- **三层隔离**：
+  1. **环境变量（落库只读基准）**：团队共用，个人调试不回写；
+  2. **个人调试池（`qa_debug_vars:{userId}:{projectId}:{envId}`）**：按人、项目、环境三维隔离，带来源用例标记与自动写入开关；
+  3. **套件运行沙箱（每次执行新建内存 `context_vars`）**：并发执行互不污染。
+
+### 3. 安全治理与跨平台工程交付清单（你主导验收的防线）
+- **身份与权限（RBAC）**：`admin / sdet / tester / viewer` 四角色，后端 `require_roles` 统一 `403` 拦截 + 前端按钮显隐与 `/users` 路由守卫对齐；公开注册强制锁定低权限角色，通过 `QA_INIT_ADMIN_USERNAME/PASSWORD` 环境变量在空库首次启动时安全预置管理员。
+- **数据完整性**：SQLite 连接层显式开启 `PRAGMA foreign_keys=ON` 与 `WAL` 模式；套件绑定、执行与定时任务严格校验 `project_id` 归属，杜绝跨项目越权引用。
+- **敏感信息与出站安全**：测试报告快照自动将 `Authorization / Cookie / X-Api-Key` 脱敏为 `******`；UI 截图接口强制校验 JWT；出站请求接入 `url_guard.py` 校验协议与私网/元数据 IP。
+- **Windows 开发 $\to$ Linux 交付一致性**：全代码使用 `pathlib.Path` + Playwright 浏览器通道自动降级 + `.gitattributes` 统一 `LF` 换行符 + GitHub Actions `ubuntu-latest` 自动跑通 10 项单元/E2E/安全回归测试 + Docker Compose 健康检查一键编排。
