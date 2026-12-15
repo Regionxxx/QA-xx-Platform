@@ -1,11 +1,45 @@
 :root {
-  --qa-bg: #f5f7fb;
-  --qa-sidebar: #0f172a;
-  --qa-sidebar-hover: #1e293b;
+  --el-color-primary: #4f46e5;
+  --el-color-primary-light-3: #818cf8;
+  --el-color-primary-light-5: #a5b4fc;
+  --el-color-primary-light-7: #c7d2fe;
+  --el-color-primary-light-8: #e0e7ff;
+  --el-color-primary-light-9: #eef2ff;
+  --el-color-primary-dark-2: #4338ca;
+
+  --qa-bg: #f4f6fb;
+  --qa-surface: #ffffff;
+  --qa-surface-subtle: #f8fafc;
+  --qa-sidebar: #0b1120;
+  --qa-sidebar-border: #1e293b;
   --qa-accent: #4f46e5;
-  --qa-border: #e2e8f0;
+  --qa-border: #e5e7eb;
   --qa-text: #0f172a;
   --qa-muted: #64748b;
+  --qa-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --qa-shadow-md: 0 8px 24px -6px rgba(15, 23, 42, 0.08);
+}
+
+html.dark {
+  --el-color-primary: #6366f1;
+  --el-color-primary-light-3: #818cf8;
+  --el-color-primary-light-5: #4f46e5;
+  --el-color-primary-light-7: #3730a3;
+  --el-color-primary-light-8: #312e81;
+  --el-color-primary-light-9: #1e1b4b;
+  --el-color-primary-dark-2: #818cf8;
+
+  --qa-bg: #090d16;
+  --qa-surface: #111827;
+  --qa-surface-subtle: #161f31;
+  --qa-sidebar: #060913;
+  --qa-sidebar-border: #1e293b;
+  --qa-accent: #6366f1;
+  --qa-border: #1f2937;
+  --qa-text: #f1f5f9;
+  --qa-muted: #94a3b8;
+  --qa-shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.35);
+  --qa-shadow-md: 0 10px 28px -6px rgba(0, 0, 0, 0.55);
 }
 
 * {
@@ -18,22 +52,61 @@ body,
   margin: 0;
   padding: 0;
   height: 100%;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif;
   background-color: var(--qa-bg);
   color: var(--qa-text);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Custom slim scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.35);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.6);
+}
+
+/* Unified polished cards & tables */
+.el-card {
+  border-radius: 12px !important;
+  border: 1px solid var(--qa-border) !important;
+  background-color: var(--qa-surface) !important;
+  box-shadow: var(--qa-shadow-sm) !important;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
+}
+
+.el-dialog,
+.el-drawer {
+  border-radius: 14px !important;
+}
+
+.el-button {
+  border-radius: 8px !important;
+  font-weight: 500;
 }
 
 .page-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 16px;
+  margin-bottom: 18px;
+  gap: 12px;
+  flex-wrap: wrap;
 }
 
 .page-title {
   margin: 0;
-  font-size: 20px;
-  font-weight: 600;
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
   color: var(--qa-text);
 }
 
@@ -45,30 +118,52 @@ body,
 
 .code-block {
   margin: 0;
-  padding: 12px;
-  border-radius: 8px;
-  background: #0f172a;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #0b1120;
+  border: 1px solid #1e293b;
   color: #e2e8f0;
-  font-family: Consolas, Monaco, 'Courier New', monospace;
+  font-family: 'JetBrains Mono', Consolas, Monaco, 'Courier New', monospace;
   font-size: 12px;
-  line-height: 1.5;
+  line-height: 1.55;
   overflow-x: auto;
   max-height: 320px;
 }
 
 .stat-card {
-  border-radius: 12px !important;
-  border: 1px solid var(--qa-border) !important;
+  cursor: default;
+}
+
+.stat-card:hover {
+  border-color: var(--qa-accent) !important;
+  box-shadow: var(--qa-shadow-md) !important;
+  transform: translateY(-2px);
 }
 
 .stat-label {
-  font-size: 13px;
+  font-size: 12.5px;
+  font-weight: 500;
   color: var(--qa-muted);
 }
 
 .stat-value {
   font-size: 28px;
   font-weight: 700;
+  letter-spacing: -0.02em;
   margin-top: 6px;
   color: var(--qa-text);
+}
+
+/* Smooth route transition */
+.fade-slide-enter-active,
+.fade-slide-leave-active {
+  transition: opacity 0.16s ease, transform 0.16s ease;
+}
+.fade-slide-enter-from {
+  opacity: 0;
+  transform: translateY(6px);
+}
+.fade-slide-leave-to {
+  opacity: 0;
+  transform: translateY(-4px);
 }

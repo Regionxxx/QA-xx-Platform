@@ -5,38 +5,58 @@
         <h2 class="page-title">工作台概览</h2>
         <p class="page-subtitle">实时掌握平台测试资产规模、活跃定时巡检与近期回归质量趋势</p>
       </div>
-      <el-button type="primary" @click="loadSummary" :loading="loading">刷新数据</el-button>
+      <div style="display: flex; gap: 8px; flex-wrap: wrap">
+        <el-button plain @click="router.push('/api-cases')">+ 接口用例</el-button>
+        <el-button plain @click="router.push('/ui-cases')">+ UI 自动化</el-button>
+        <el-button plain @click="router.push('/perf')">+ 性能压测</el-button>
+        <el-button type="primary" @click="loadSummary" :loading="loading">刷新数据</el-button>
+      </div>
     </div>
 
     <el-row :gutter="16" style="margin-bottom: 18px">
-      <el-col :span="4">
+      <el-col :xs="12" :sm="8" :md="4">
         <el-card shadow="never" class="stat-card">
-          <div class="stat-label">项目总数</div>
+          <div class="stat-top">
+            <span class="stat-label">项目总数</span>
+            <span class="kpi-dot" style="background: #6366f1" />
+          </div>
           <div class="stat-value">{{ summary.project_count }}</div>
         </el-card>
       </el-col>
-      <el-col :span="5">
+      <el-col :xs="12" :sm="8" :md="5">
         <el-card shadow="never" class="stat-card">
-          <div class="stat-label">接口用例总数</div>
+          <div class="stat-top">
+            <span class="stat-label">接口用例总数</span>
+            <span class="kpi-dot" style="background: #0ea5e9" />
+          </div>
           <div class="stat-value">{{ summary.case_count }}</div>
         </el-card>
       </el-col>
-      <el-col :span="5">
+      <el-col :xs="12" :sm="8" :md="5">
         <el-card shadow="never" class="stat-card">
-          <div class="stat-label">测试套件数</div>
+          <div class="stat-top">
+            <span class="stat-label">测试套件数</span>
+            <span class="kpi-dot" style="background: #8b5cf6" />
+          </div>
           <div class="stat-value">{{ summary.suite_count }}</div>
         </el-card>
       </el-col>
-      <el-col :span="5">
+      <el-col :xs="12" :sm="12" :md="5">
         <el-card shadow="never" class="stat-card">
-          <div class="stat-label">活跃定时任务</div>
-          <div class="stat-value" style="color: #4f46e5">{{ summary.active_schedule_count }}</div>
+          <div class="stat-top">
+            <span class="stat-label">活跃定时任务</span>
+            <span class="kpi-dot" style="background: #f59e0b" />
+          </div>
+          <div class="stat-value" style="color: var(--qa-accent)">{{ summary.active_schedule_count }}</div>
         </el-card>
       </el-col>
-      <el-col :span="5">
+      <el-col :xs="24" :sm="12" :md="5">
         <el-card shadow="never" class="stat-card">
-          <div class="stat-label">近期执行通过率</div>
-          <div class="stat-value" :style="{ color: summary.recent_pass_rate >= 90 ? '#16a34a' : '#d97706' }">
+          <div class="stat-top">
+            <span class="stat-label">近期执行通过率</span>
+            <span class="kpi-dot" :style="{ background: summary.recent_pass_rate >= 90 ? '#10b981' : '#f59e0b' }" />
+          </div>
+          <div class="stat-value" :style="{ color: summary.recent_pass_rate >= 90 ? '#10b981' : '#f59e0b' }">
             {{ summary.recent_pass_rate }}%
           </div>
         </el-card>
@@ -44,25 +64,35 @@
     </el-row>
 
     <el-row :gutter="16" style="margin-bottom: 18px">
-      <el-col :span="12">
+      <el-col :xs="24" :lg="12" style="margin-bottom: 12px">
         <el-card shadow="never">
-          <template #header><span style="font-weight: 600">近期回归通过率趋势 (%)</span></template>
-          <div ref="passRateChartRef" style="height: 250px; width: 100%" />
+          <template #header>
+            <div class="chart-head">
+              <span>近期回归通过率趋势 (%)</span>
+              <el-tag size="small" type="info" effect="plain">最近 14 次</el-tag>
+            </div>
+          </template>
+          <div ref="passRateChartRef" style="height: 260px; width: 100%" />
         </el-card>
       </el-col>
-      <el-col :span="12">
+      <el-col :xs="24" :lg="12" style="margin-bottom: 12px">
         <el-card shadow="never">
-          <template #header><span style="font-weight: 600">近期执行耗时趋势 (ms)</span></template>
-          <div ref="durationChartRef" style="height: 250px; width: 100%" />
+          <template #header>
+            <div class="chart-head">
+              <span>近期执行耗时趋势 (ms)</span>
+              <el-tag size="small" type="success" effect="plain">绿=通过 · 红=失败</el-tag>
+            </div>
+          </template>
+          <div ref="durationChartRef" style="height: 260px; width: 100%" />
         </el-card>
       </el-col>
     </el-row>
 
     <el-card shadow="never">
       <template #header>
-        <div style="display: flex; justify-content: space-between; align-items: center">
-          <span style="font-weight: 600">最近执行记录</span>
-          <el-button link type="primary" @click="router.push('/reports')">查看全部报告</el-button>
+        <div class="chart-head">
+          <span>最近执行记录</span>
+          <el-button link type="primary" @click="router.push('/reports')">查看全部报告 →</el-button>
         </div>
       </template>
 
@@ -91,12 +121,14 @@
 </template>
 
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import * as echarts from 'echarts'
 import { api } from '@/api/client'
+import { useAppStore } from '@/stores/app'
 
 const router = useRouter()
+const store = useAppStore()
 const loading = ref(false)
 const passRateChartRef = ref<HTMLElement | null>(null)
 const durationChartRef = ref<HTMLElement | null>(null)
@@ -115,31 +147,52 @@ const summary = reactive({
 })
 
 function renderCharts() {
+  const isDark = store.isDark
+  const axisTextColor = isDark ? '#94a3b8' : '#64748b'
+  const splitLineColor = isDark ? 'rgba(148,163,184,0.12)' : 'rgba(148,163,184,0.22)'
+
   const labels = summary.trend.map((t) => t.label)
   const rates = summary.trend.map((t) => t.pass_rate)
   const durations = summary.trend.map((t) => ({
     value: t.duration_ms,
-    itemStyle: { color: t.status === 'passed' ? '#10b981' : '#ef4444' },
+    itemStyle: {
+      color: t.status === 'passed' ? '#10b981' : '#ef4444',
+      borderRadius: [6, 6, 0, 0],
+    },
   }))
 
   if (passRateChartRef.value) {
     passChart = passChart || echarts.init(passRateChartRef.value)
     passChart.setOption({
+      backgroundColor: 'transparent',
       tooltip: { trigger: 'axis' },
-      grid: { left: 42, right: 20, top: 20, bottom: 28 },
-      xAxis: { type: 'category', data: labels },
-      yAxis: { type: 'value', min: 0, max: 100, axisLabel: { formatter: '{value}%' } },
+      grid: { left: 46, right: 20, top: 18, bottom: 28 },
+      xAxis: {
+        type: 'category',
+        data: labels,
+        axisLabel: { color: axisTextColor },
+        axisLine: { lineStyle: { color: splitLineColor } },
+      },
+      yAxis: {
+        type: 'value',
+        min: 0,
+        max: 100,
+        axisLabel: { formatter: '{value}%', color: axisTextColor },
+        splitLine: { lineStyle: { color: splitLineColor } },
+      },
       series: [
         {
           name: '通过率',
           type: 'line',
           smooth: true,
+          symbolSize: 7,
           data: rates,
-          itemStyle: { color: '#4f46e5' },
+          lineStyle: { width: 2.5, color: '#6366f1' },
+          itemStyle: { color: '#6366f1' },
           areaStyle: {
             color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-              { offset: 0, color: 'rgba(79,70,229,0.28)' },
-              { offset: 1, color: 'rgba(79,70,229,0.02)' },
+              { offset: 0, color: 'rgba(99,102,241,0.32)' },
+              { offset: 1, color: 'rgba(99,102,241,0.02)' },
             ]),
           },
         },
@@ -150,11 +203,21 @@ function renderCharts() {
   if (durationChartRef.value) {
     durChart = durChart || echarts.init(durationChartRef.value)
     durChart.setOption({
+      backgroundColor: 'transparent',
       tooltip: { trigger: 'axis' },
-      grid: { left: 52, right: 20, top: 20, bottom: 28 },
-      xAxis: { type: 'category', data: labels },
-      yAxis: { type: 'value', axisLabel: { formatter: '{value}ms' } },
-      series: [{ name: '总耗时', type: 'bar', barMaxWidth: 28, data: durations }],
+      grid: { left: 56, right: 20, top: 18, bottom: 28 },
+      xAxis: {
+        type: 'category',
+        data: labels,
+        axisLabel: { color: axisTextColor },
+        axisLine: { lineStyle: { color: splitLineColor } },
+      },
+      yAxis: {
+        type: 'value',
+        axisLabel: { formatter: '{value}ms', color: axisTextColor },
+        splitLine: { lineStyle: { color: splitLineColor } },
+      },
+      series: [{ name: '总耗时', type: 'bar', barMaxWidth: 26, data: durations }],
     })
   }
 }
@@ -176,6 +239,13 @@ async function loadSummary() {
   }
 }
 
+watch(
+  () => store.isDark,
+  () => {
+    nextTick().then(renderCharts)
+  },
+)
+
 onMounted(() => {
   loadSummary()
   window.addEventListener('resize', handleResize)
@@ -187,3 +257,23 @@ onBeforeUnmount(() => {
   durChart?.dispose()
 })
 </script>
+
+<style scoped>
+.stat-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.kpi-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.chart-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-weight: 600;
+  font-size: 14px;
+}
+</style>

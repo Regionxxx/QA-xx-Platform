@@ -20,11 +20,26 @@ export const useAppStore = defineStore('app', {
     user: (JSON.parse(localStorage.getItem('qa_user') || 'null') as UserInfo | null),
     projects: [] as ProjectItem[],
     currentProjectId: Number(localStorage.getItem('qa_current_project_id') || 0) || null as number | null,
+    theme: (localStorage.getItem('qa_theme') || 'light') as 'light' | 'dark',
+    sidebarCollapsed: localStorage.getItem('qa_sidebar_collapsed') === 'true',
   }),
   getters: {
     isLoggedIn: (state) => Boolean(state.token),
+    isDark: (state) => state.theme === 'dark',
   },
   actions: {
+    applyTheme() {
+      document.documentElement.classList.toggle('dark', this.theme === 'dark')
+    },
+    toggleTheme() {
+      this.theme = this.theme === 'dark' ? 'light' : 'dark'
+      localStorage.setItem('qa_theme', this.theme)
+      this.applyTheme()
+    },
+    toggleSidebar() {
+      this.sidebarCollapsed = !this.sidebarCollapsed
+      localStorage.setItem('qa_sidebar_collapsed', String(this.sidebarCollapsed))
+    },
     setAuth(token: string, user: UserInfo) {
       this.token = token
       this.user = user
