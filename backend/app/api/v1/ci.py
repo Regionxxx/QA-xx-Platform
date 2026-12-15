@@ -3,7 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.response import ok
-from app.core.security import get_current_user
+from app.core.security import require_roles
 from app.models.entities import User
 from app.schemas.schemas import CiGateRequest
 from app.services.execution_service import execute_suite_or_cases
@@ -15,7 +15,7 @@ router = APIRouter(prefix="/ci", tags=["CI/CD Quality Gate"])
 async def run_quality_gate(
     payload: CiGateRequest,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_roles("admin", "sdet")),
 ):
     report = await execute_suite_or_cases(
         db=db,

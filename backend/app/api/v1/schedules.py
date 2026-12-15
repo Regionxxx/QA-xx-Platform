@@ -5,7 +5,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.core.database import get_db
 from app.core.response import ok
-from app.core.security import get_current_user
+from app.core.security import get_current_user, require_roles
 from app.models.entities import Project, ScheduledTask, User
 from app.schemas.schemas import (
     ScheduledTaskCreate,
@@ -61,7 +61,7 @@ async def create_schedule(
     project_id: int,
     payload: ScheduledTaskCreate,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_roles("admin", "sdet")),
 ):
     project = (await db.execute(select(Project).where(Project.id == project_id))).scalar_one_or_none()
     if not project:
@@ -99,7 +99,7 @@ async def update_schedule(
     task_id: int,
     payload: ScheduledTaskUpdate,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_roles("admin", "sdet")),
 ):
     task = (await db.execute(select(ScheduledTask).where(ScheduledTask.id == task_id))).scalar_one_or_none()
     if not task:
@@ -139,7 +139,7 @@ async def update_schedule(
 async def toggle_schedule(
     task_id: int,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_roles("admin", "sdet")),
 ):
     task = (await db.execute(select(ScheduledTask).where(ScheduledTask.id == task_id))).scalar_one_or_none()
     if not task:
@@ -156,7 +156,7 @@ async def toggle_schedule(
 async def delete_schedule(
     task_id: int,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_roles("admin", "sdet")),
 ):
     task = (await db.execute(select(ScheduledTask).where(ScheduledTask.id == task_id))).scalar_one_or_none()
     if not task:

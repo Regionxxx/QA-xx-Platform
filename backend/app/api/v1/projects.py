@@ -4,7 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.response import ok
-from app.core.security import get_current_user
+from app.core.security import get_current_user, require_roles
 from app.models.entities import Environment, Project, User
 from app.schemas.schemas import (
     EnvironmentCreate,
@@ -52,7 +52,7 @@ async def list_projects(
 async def create_project(
     payload: ProjectCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_roles("admin", "sdet")),
 ):
     dup = await db.execute(select(Project).where(Project.name == payload.name))
     if dup.scalar_one_or_none():
@@ -70,7 +70,7 @@ async def update_project(
     project_id: int,
     payload: ProjectUpdate,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_roles("admin", "sdet")),
 ):
     project = (await db.execute(select(Project).where(Project.id == project_id))).scalar_one_or_none()
     if not project:
@@ -89,7 +89,7 @@ async def update_project(
 async def delete_project(
     project_id: int,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_roles("admin")),
 ):
     project = (await db.execute(select(Project).where(Project.id == project_id))).scalar_one_or_none()
     if not project:
@@ -116,7 +116,7 @@ async def create_environment(
     project_id: int,
     payload: EnvironmentCreate,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_roles("admin", "sdet")),
 ):
     project = (await db.execute(select(Project).where(Project.id == project_id))).scalar_one_or_none()
     if not project:
@@ -140,7 +140,7 @@ async def update_environment(
     env_id: int,
     payload: EnvironmentUpdate,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_roles("admin", "sdet")),
 ):
     env = (await db.execute(select(Environment).where(Environment.id == env_id))).scalar_one_or_none()
     if not env:
@@ -159,7 +159,7 @@ async def update_environment(
 async def delete_environment(
     env_id: int,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_roles("admin", "sdet")),
 ):
     env = (await db.execute(select(Environment).where(Environment.id == env_id))).scalar_one_or_none()
     if not env:

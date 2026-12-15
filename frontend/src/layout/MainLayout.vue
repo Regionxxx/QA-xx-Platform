@@ -63,6 +63,14 @@
             <el-icon><DocumentChecked /></el-icon>
             <template #title>测试报告</template>
           </el-menu-item>
+
+          <template v-if="store.isAdmin">
+            <div v-if="!store.sidebarCollapsed" class="menu-group-label">系统管理</div>
+            <el-menu-item index="/users">
+              <el-icon><UserFilled /></el-icon>
+              <template #title>用户与权限</template>
+            </el-menu-item>
+          </template>
         </el-menu>
       </div>
 
@@ -112,6 +120,9 @@
           <div class="user-pill">
             <div class="user-avatar">{{ (store.user?.username || 'Q')[0].toUpperCase() }}</div>
             <span class="user-name">{{ store.user?.username || 'tester' }}</span>
+            <el-tag size="small" :type="store.isAdmin ? 'danger' : 'info'" effect="plain">
+              {{ store.roleLabel }}
+            </el-tag>
           </div>
 
           <el-button link type="danger" @click="handleLogout">退出</el-button>
@@ -146,6 +157,7 @@ import {
   Setting,
   Sunny,
   Timer,
+  UserFilled,
 } from '@element-plus/icons-vue'
 import { useAppStore } from '@/stores/app'
 
@@ -163,12 +175,14 @@ const titleMap: Record<string, string> = {
   '/suites': '测试套件',
   '/schedules': '定时巡检',
   '/reports': '测试报告',
+  '/users': '用户与权限管理',
 }
 
 const currentPageTitle = computed(() => titleMap[route.path] || 'QA-xx-Platform')
 
 onMounted(() => {
   store.applyTheme()
+  store.refreshMe()
   store.fetchProjects()
 })
 

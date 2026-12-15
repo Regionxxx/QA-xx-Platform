@@ -8,7 +8,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.core.database import get_db
 from app.core.response import ok
-from app.core.security import get_current_user
+from app.core.security import get_current_user, require_roles
 from app.models.entities import ApiCase, Environment, Project, User
 from app.schemas.schemas import (
     ApiCaseCreate,
@@ -58,7 +58,7 @@ async def create_case(
     project_id: int,
     payload: ApiCaseCreate,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_roles("admin", "sdet", "tester")),
 ):
     project = (await db.execute(select(Project).where(Project.id == project_id))).scalar_one_or_none()
     if not project:
@@ -87,7 +87,7 @@ async def update_case(
     case_id: int,
     payload: ApiCaseUpdate,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_roles("admin", "sdet", "tester")),
 ):
     case = (await db.execute(select(ApiCase).where(ApiCase.id == case_id))).scalar_one_or_none()
     if not case:
@@ -106,7 +106,7 @@ async def update_case(
 async def delete_case(
     case_id: int,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_roles("admin", "sdet", "tester")),
 ):
     case = (await db.execute(select(ApiCase).where(ApiCase.id == case_id))).scalar_one_or_none()
     if not case:
@@ -205,7 +205,7 @@ async def import_openapi_cases(
     project_id: int,
     payload: OpenApiImportRequest,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_roles("admin", "sdet", "tester")),
 ):
     project = (await db.execute(select(Project).where(Project.id == project_id))).scalar_one_or_none()
     if not project:

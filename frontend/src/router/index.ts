@@ -10,6 +10,7 @@ import SchedulesView from '@/views/SchedulesView.vue'
 import UiCasesView from '@/views/UiCasesView.vue'
 import PerfView from '@/views/PerfView.vue'
 import ReportsView from '@/views/ReportsView.vue'
+import UsersView from '@/views/UsersView.vue'
 
 const router = createRouter({
   history: createWebHistory(),
@@ -29,6 +30,7 @@ const router = createRouter({
         { path: 'ui-cases', name: 'UiCases', component: UiCasesView },
         { path: 'perf', name: 'Perf', component: PerfView },
         { path: 'reports', name: 'Reports', component: ReportsView },
+        { path: 'users', name: 'Users', component: UsersView },
       ],
     },
   ],

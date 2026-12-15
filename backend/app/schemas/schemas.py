@@ -14,6 +14,11 @@ class UserLoginRequest(BaseModel):
     password: str
 
 
+class UserAdminUpdate(BaseModel):
+    role: Optional[str] = None
+    is_active: Optional[bool] = None
+
+
 class ProjectCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=128)
     description: str = ""

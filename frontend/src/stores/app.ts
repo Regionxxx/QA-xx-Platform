@@ -26,8 +26,28 @@ export const useAppStore = defineStore('app', {
   getters: {
     isLoggedIn: (state) => Boolean(state.token),
     isDark: (state) => state.theme === 'dark',
+    isAdmin: (state) => state.user?.role === 'admin',
+    roleLabel: (state) => {
+      const map: Record<string, string> = {
+        admin: '测试经理',
+        sdet: '测试开发',
+        tester: '测试工程师',
+        viewer: '研发/产品(只读)',
+      }
+      return map[state.user?.role || 'tester'] || state.user?.role || '测试工程师'
+    },
   },
   actions: {
+    async refreshMe() {
+      if (!this.token) return
+      try {
+        const res = await api.me()
+        this.user = { id: res.data.id, username: res.data.username, role: res.data.role }
+        localStorage.setItem('qa_user', JSON.stringify(this.user))
+      } catch {
+        // handled by axios interceptor
+      }
+    },
     applyTheme() {
       document.documentElement.classList.toggle('dark', this.theme === 'dark')
     },

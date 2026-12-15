@@ -333,3 +333,32 @@ def test_full_platform_e2e_flow(client: TestClient, sut_base_url: str):
     )
     assert gate_resp.status_code == 200
     assert gate_resp.json()["data"]["gate_passed"] is True
+
+    # 12. Test RBAC 4-Role Access Control (viewer gets 403 on write/admin endpoints)
+    me_admin = client.get("/api/v1/auth/me", headers=auth_headers).json()["data"]
+    assert me_admin["role"] == "admin"
+
+    viewer_reg = client.post(
+        "/api/v1/auth/register",
+        json={"username": "pm_viewer", "password": "password123", "role": "viewer"},
+    )
+    assert viewer_reg.status_code == 200
+    viewer_id = viewer_reg.json()["data"]["id"]
+    viewer_tok = client.post(
+        "/api/v1/auth/login",
+        json={"username": "pm_viewer", "password": "password123"},
+    ).json()["data"]["access_token"]
+    viewer_headers = {"Authorization": f"Bearer {viewer_tok}"}
+
+    # Viewer can read projects & dashboard
+    assert client.get("/api/v1/projects", headers=viewer_headers).status_code == 200
+    assert client.get("/api/v1/dashboard/summary", headers=viewer_headers).status_code == 200
+    # Viewer is blocked (403) from creating/deleting projects or listing users
+    assert client.post("/api/v1/projects", json={"name": "非法项目"}, headers=viewer_headers).status_code == 403
+    assert client.delete(f"/api/v1/projects/{project_id}", headers=viewer_headers).status_code == 403
+    assert client.get("/api/v1/auth/users", headers=viewer_headers).status_code == 403
+
+    # Admin promotes viewer to sdet
+    promo = client.patch(f"/api/v1/auth/users/{viewer_id}", json={"role": "sdet"}, headers=auth_headers)
+    assert promo.status_code == 200
+    assert promo.json()["data"]["role"] == "sdet"

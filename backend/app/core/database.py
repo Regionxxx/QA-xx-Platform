@@ -28,10 +28,21 @@ AsyncSessionLocal = async_sessionmaker(
 
 async def init_db() -> None:
     # Ensure ORM models are imported before metadata.create_all
+    from sqlalchemy import select
     from app.models import entities  # noqa: F401
+    from app.models.entities import User
 
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+
+    # Smooth upgrade: if users exist but no admin is assigned yet, promote the first user
+    async with AsyncSessionLocal() as session:
+        has_admin = (await session.execute(select(User).where(User.role == "admin").limit(1))).scalar_one_or_none()
+        if not has_admin:
+            first_user = (await session.execute(select(User).order_by(User.id.asc()).limit(1))).scalar_one_or_none()
+            if first_user:
+                first_user.role = "admin"
+                await session.commit()
 
 
 async def get_db() -> AsyncGenerator[AsyncSession, None]:

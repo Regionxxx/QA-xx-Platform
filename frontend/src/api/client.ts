@@ -43,6 +43,9 @@ export const api = {
   login: (payload: { username: string; password: string }) =>
     http.post<any, ApiResponse>('/auth/login', payload),
   me: () => http.get<any, ApiResponse>('/auth/me'),
+  listUsers: () => http.get<any, ApiResponse>('/auth/users'),
+  updateUserRole: (userId: number, payload: { role?: string; is_active?: boolean }) =>
+    http.patch<any, ApiResponse>(`/auth/users/${userId}`, payload),
 
   // Dashboard
   dashboardSummary: (projectId?: number | null) =>

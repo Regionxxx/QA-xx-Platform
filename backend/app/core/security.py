@@ -4,7 +4,7 @@ import hashlib
 import hmac
 import secrets
 from datetime import datetime, timedelta, timezone
-from typing import Optional
+from typing import Callable, Optional
 
 import jwt
 from fastapi import Depends, HTTPException, status
@@ -15,6 +15,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.database import get_db
 from app.models.entities import User
+
+VALID_ROLES = {"admin", "sdet", "tester", "viewer"}
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -76,3 +78,15 @@ async def get_current_user(
             detail="User not found or inactive",
         )
     return user
+
+
+def require_roles(*allowed_roles: str) -> Callable:
+    async def _checker(current_user: User = Depends(get_current_user)) -> User:
+        if current_user.role not in allowed_roles:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Permission denied: role '{current_user.role}' requires one of {list(allowed_roles)}",
+            )
+        return current_user
+
+    return _checker
