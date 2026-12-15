@@ -120,7 +120,7 @@ async def delete_case(
 async def debug_request(
     payload: ApiDebugRequest,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_roles("admin", "sdet", "tester")),
 ):
     base_url = payload.base_url
     env_headers = {}

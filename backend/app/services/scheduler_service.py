@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import logging
 from typing import Optional
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
@@ -11,6 +12,7 @@ from app.core.database import AsyncSessionLocal
 from app.models.entities import ScheduledTask
 from app.services.execution_service import execute_suite_or_cases
 
+logger = logging.getLogger(__name__)
 scheduler = AsyncIOScheduler()
 
 
@@ -45,6 +47,7 @@ async def run_scheduled_task_by_id(task_id: int, trigger_type: str = "cron") -> 
             await db.commit()
             return report.id
         except Exception:
+            logger.exception("Scheduled task %s failed during execution", task_id)
             task.last_run_at = datetime.now(timezone.utc)
             task.last_status = "error"
             await db.commit()

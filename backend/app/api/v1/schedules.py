@@ -6,7 +6,7 @@ from starlette.concurrency import run_in_threadpool
 from app.core.database import get_db
 from app.core.response import ok
 from app.core.security import get_current_user, require_roles
-from app.models.entities import Project, ScheduledTask, User
+from app.models.entities import Environment, Project, ScheduledTask, TestSuite, User
 from app.schemas.schemas import (
     ScheduledTaskCreate,
     ScheduledTaskUpdate,
@@ -66,6 +66,18 @@ async def create_schedule(
     project = (await db.execute(select(Project).where(Project.id == project_id))).scalar_one_or_none()
     if not project:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found")
+
+    suite = (
+        await db.execute(select(TestSuite).where(TestSuite.id == payload.suite_id, TestSuite.project_id == project_id))
+    ).scalar_one_or_none()
+    if not suite:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Suite does not belong to this project")
+
+    env = (
+        await db.execute(select(Environment).where(Environment.id == payload.env_id, Environment.project_id == project_id))
+    ).scalar_one_or_none()
+    if not env:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Environment does not belong to this project")
 
     try:
         validate_cron(payload.cron_expr)
@@ -171,20 +183,25 @@ async def delete_schedule(
 async def trigger_schedule_now(
     task_id: int,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_roles("admin", "sdet")),
 ):
     task = (await db.execute(select(ScheduledTask).where(ScheduledTask.id == task_id))).scalar_one_or_none()
     if not task:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Scheduled task not found")
 
     report_id = await run_scheduled_task_by_id(task_id, trigger_type="schedule_manual")
+    if report_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Scheduled task execution failed; check server logs for details",
+        )
     return ok({"task_id": task_id, "report_id": report_id}, message="triggered")
 
 
 @router.post("/schedules/test-webhook")
 async def test_webhook(
     payload: WebhookTestRequest,
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_roles("admin", "sdet")),
 ):
     success, detail = await run_in_threadpool(
         send_webhook_sync,

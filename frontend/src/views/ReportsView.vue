@@ -27,7 +27,9 @@
           <template #default="{ row }">{{ row.passed }} / {{ row.failed }} / {{ row.total }}</template>
         </el-table-column>
         <el-table-column prop="duration_ms" label="总耗时 (ms)" width="130" />
-        <el-table-column prop="created_at" label="执行时间" />
+        <el-table-column label="执行时间">
+          <template #default="{ row }">{{ formatTime(row.created_at) }}</template>
+        </el-table-column>
         <el-table-column label="操作" width="120">
           <template #default="{ row }">
             <el-button link type="primary" @click="viewDetail(row.id)">查看明细</el-button>
@@ -40,8 +42,8 @@
       <div v-if="currentReport">
         <el-descriptions :column="4" border style="margin-bottom: 16px">
           <el-descriptions-item label="状态">
-            <el-tag :type="currentReport.status === 'passed' ? 'success' : 'danger'">
-              {{ currentReport.status }}
+            <el-tag :type="formatStatus(currentReport.status).type">
+              {{ formatStatus(currentReport.status).label }}
             </el-tag>
           </el-descriptions-item>
           <el-descriptions-item label="通过率">{{ currentReport.pass_rate }}%</el-descriptions-item>
@@ -105,6 +107,7 @@
 import { ref, watch } from 'vue'
 import { api } from '@/api/client'
 import { useAppStore } from '@/stores/app'
+import { formatStatus, formatTime } from '@/utils/format'
 
 const store = useAppStore()
 const reports = ref<any[]>([])

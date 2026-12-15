@@ -34,16 +34,16 @@ async def register(payload: UserRegisterRequest, db: AsyncSession = Depends(get_
     if exists.scalar_one_or_none():
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Username already exists")
 
-    requested_role = (payload.role or "tester").lower()
-    if requested_role not in VALID_ROLES:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Invalid role '{requested_role}'. Must be one of {sorted(VALID_ROLES)}",
-        )
-
-    # First registered user automatically becomes platform admin
+    # SEC-01: Never allow self-registration to claim admin; only first user becomes admin
     user_count = (await db.execute(select(func.count(User.id)))).scalar() or 0
-    assigned_role = "admin" if user_count == 0 else requested_role
+    if user_count == 0:
+        assigned_role = "admin"
+    else:
+        requested = (payload.role or "tester").lower()
+        if requested not in {"tester", "viewer"}:
+            assigned_role = "tester"
+        else:
+            assigned_role = requested
 
     user = User(
         username=payload.username,

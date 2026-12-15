@@ -56,12 +56,10 @@
               placeholder="请输入密码（至少 6 位）"
             />
           </el-form-item>
-          <el-form-item v-if="mode === 'register'" label="团队角色（首个注册账号自动设为测试经理）">
+          <el-form-item v-if="mode === 'register'" label="申请角色（高权限由管理员分配）">
             <el-select v-model="form.role" size="large" style="width: 100%">
-              <el-option label="测试开发工程师 (sdet)" value="sdet" />
               <el-option label="测试工程师 (tester)" value="tester" />
               <el-option label="研发 / 产品只读 (viewer)" value="viewer" />
-              <el-option label="测试经理 / 管理员 (admin)" value="admin" />
             </el-select>
           </el-form-item>
           <el-button
@@ -94,7 +92,7 @@ const loading = ref(false)
 const form = reactive({
   username: '',
   password: '',
-  role: 'sdet',
+  role: 'tester',
 })
 
 async function handleSubmit() {

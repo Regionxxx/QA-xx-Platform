@@ -20,6 +20,22 @@ from app.services.notifier import send_webhook_sync
 from engine.api_runner import run_plan
 
 
+_SENSITIVE_HEADER_KEYS = {"authorization", "cookie", "set-cookie", "x-api-key", "proxy-authorization"}
+
+
+def _redact_snapshot(snapshot: Dict[str, Any]) -> Dict[str, Any]:
+    if not isinstance(snapshot, dict):
+        return snapshot
+    cloned = dict(snapshot)
+    hdrs = cloned.get("headers")
+    if isinstance(hdrs, dict):
+        cloned["headers"] = {
+            k: ("******" if str(k).lower() in _SENSITIVE_HEADER_KEYS else v)
+            for k, v in hdrs.items()
+        }
+    return cloned
+
+
 def _case_to_spec(c: ApiCase) -> Dict[str, Any]:
     return {
         "id": c.id,
@@ -89,6 +105,11 @@ async def execute_suite_or_cases(
     env = (await db.execute(select(Environment).where(Environment.id == env_id))).scalar_one_or_none()
     if not env:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Environment not found")
+    if env.project_id != project_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Environment does not belong to the specified project",
+        )
 
     merged_vars: Dict[str, Any] = dict(env.variables or {})
     ordered_case_ids: List[int] = list(case_ids or [])
@@ -103,6 +124,11 @@ async def execute_suite_or_cases(
         suite = (await db.execute(stmt)).scalar_one_or_none()
         if not suite:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Test suite not found")
+        if suite.project_id != project_id:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Test suite does not belong to the specified project",
+            )
         merged_vars.update(suite.variables or {})
         ordered_case_ids = [sc.case_id for sc in sorted(suite.suite_cases, key=lambda x: x.sort_order)]
         suite_name = suite_name or suite.name
@@ -112,7 +138,11 @@ async def execute_suite_or_cases(
     if not ordered_case_ids:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No test cases specified")
 
-    rows = (await db.execute(select(ApiCase).where(ApiCase.id.in_(ordered_case_ids)))).scalars().all()
+    rows = (
+        await db.execute(
+            select(ApiCase).where(ApiCase.project_id == project_id, ApiCase.id.in_(ordered_case_ids))
+        )
+    ).scalars().all()
     case_map = {c.id: c for c in rows}
     ordered_cases = [case_map[cid] for cid in ordered_case_ids if cid in case_map]
 
@@ -161,9 +191,9 @@ async def execute_suite_or_cases(
                 status=item.get("status") or "failed",
                 request_url=item.get("request_url") or "",
                 request_method=item.get("request_method") or "GET",
-                request_snapshot=item.get("request_snapshot") or {},
+                request_snapshot=_redact_snapshot(item.get("request_snapshot") or {}),
                 response_status=item.get("response_status") or 0,
-                response_snapshot=item.get("response_snapshot") or {},
+                response_snapshot=_redact_snapshot(item.get("response_snapshot") or {}),
                 assertion_results=item.get("assertion_results") or [],
                 extracted_vars=item.get("extracted_vars") or {},
                 duration_ms=item.get("duration_ms") or 0.0,

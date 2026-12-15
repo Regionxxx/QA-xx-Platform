@@ -1,7 +1,7 @@
 from pathlib import Path
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -10,7 +10,7 @@ from starlette.concurrency import run_in_threadpool
 from app.core.config import BASE_DIR
 from app.core.database import get_db
 from app.core.response import ok
-from app.core.security import get_current_user
+from app.core.security import decode_access_token, get_current_user, require_roles
 from app.models.entities import Project, UiCase, UiReport, User
 from app.schemas.schemas import UiCaseCreate, UiCaseUpdate, UiRunRequest
 from engine.ui_runner import run_ui_case
@@ -71,7 +71,7 @@ async def create_ui_case(
     project_id: int,
     payload: UiCaseCreate,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_roles("admin", "sdet", "tester")),
 ):
     project = (await db.execute(select(Project).where(Project.id == project_id))).scalar_one_or_none()
     if not project:
@@ -96,7 +96,7 @@ async def update_ui_case(
     case_id: int,
     payload: UiCaseUpdate,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_roles("admin", "sdet", "tester")),
 ):
     case = (await db.execute(select(UiCase).where(UiCase.id == case_id))).scalar_one_or_none()
     if not case:
@@ -115,7 +115,7 @@ async def update_ui_case(
 async def delete_ui_case(
     case_id: int,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_roles("admin", "sdet", "tester")),
 ):
     case = (await db.execute(select(UiCase).where(UiCase.id == case_id))).scalar_one_or_none()
     if not case:
@@ -130,7 +130,7 @@ async def run_ui_case_endpoint(
     case_id: int,
     payload: Optional[UiRunRequest] = None,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_roles("admin", "sdet", "tester")),
 ):
     case = (await db.execute(select(UiCase).where(UiCase.id == case_id))).scalar_one_or_none()
     if not case:
@@ -180,7 +180,18 @@ async def list_ui_reports(
 
 
 @router.get("/ui-screenshots/{filename}")
-async def get_ui_screenshot(filename: str):
+async def get_ui_screenshot(
+    filename: str,
+    token: Optional[str] = Query(default=None),
+    authorization: Optional[str] = Header(default=None),
+):
+    raw_token = token
+    if not raw_token and authorization and authorization.lower().startswith("bearer "):
+        raw_token = authorization.split(" ", 1)[1].strip()
+    if not raw_token:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required")
+    decode_access_token(raw_token)
+
     safe_name = Path(filename).name
     target = SCREENSHOT_DIR / safe_name
     if not target.exists() or not target.is_file():

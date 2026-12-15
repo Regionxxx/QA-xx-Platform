@@ -425,9 +425,8 @@ async function loadData() {
   ])
   cases.value = cRes.data || []
   environments.value = eRes.data || []
-  if (environments.value.length > 0 && !debugEnvId.value) {
-    debugEnvId.value = environments.value[0].id
-  }
+  const envStillValid = environments.value.some((e) => e.id === debugEnvId.value)
+  debugEnvId.value = envStillValid ? debugEnvId.value : environments.value[0]?.id ?? null
 }
 
 watch(() => store.currentProjectId, loadData, { immediate: true })

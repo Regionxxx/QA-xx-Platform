@@ -357,6 +357,33 @@ def test_full_platform_e2e_flow(client: TestClient, sut_base_url: str):
     assert client.post("/api/v1/projects", json={"name": "非法项目"}, headers=viewer_headers).status_code == 403
     assert client.delete(f"/api/v1/projects/{project_id}", headers=viewer_headers).status_code == 403
     assert client.get("/api/v1/auth/users", headers=viewer_headers).status_code == 403
+    # SEC-02: Viewer is also blocked (403) on suites, UI, perf, executions, debug, webhook test
+    assert client.post(f"/api/v1/projects/{project_id}/suites", json={"name": "s", "case_ids": []}, headers=viewer_headers).status_code == 403
+    assert client.post(f"/api/v1/projects/{project_id}/ui-cases", json={"name": "u"}, headers=viewer_headers).status_code == 403
+    assert client.post(f"/api/v1/projects/{project_id}/perf-tasks", json={"name": "p", "target_url": "http://x"}, headers=viewer_headers).status_code == 403
+    assert client.post("/api/v1/executions/run", json={"project_id": project_id, "env_id": env_id, "suite_id": suite_id}, headers=viewer_headers).status_code == 403
+    assert client.post("/api/v1/api-cases/debug", json={"path": "/health"}, headers=viewer_headers).status_code == 403
+    assert client.post("/api/v1/schedules/test-webhook", json={"webhook_type": "custom", "webhook_url": wh_url}, headers=viewer_headers).status_code == 403
+
+    # SEC-01: Self-registration cannot claim admin role
+    fake_admin = client.post(
+        "/api/v1/auth/register",
+        json={"username": "wannabe_admin", "password": "password123", "role": "admin"},
+    )
+    assert fake_admin.status_code == 200
+    assert fake_admin.json()["data"]["role"] == "tester"
+
+    # SEC-05: Screenshot requires auth & report redacts Authorization header
+    assert client.get("/api/v1/ui-screenshots/nonexistent.png").status_code == 401
+    assert report["details"][1]["request_snapshot"]["headers"]["Authorization"] == "******"
+
+    # DATA-01: Cross-project env_id rejected on execution
+    cross_exec = client.post(
+        "/api/v1/executions/run",
+        json={"project_id": p2_id, "env_id": env_id, "suite_id": suite_id},
+        headers=auth_headers,
+    )
+    assert cross_exec.status_code == 400
 
     # Admin promotes viewer to sdet
     promo = client.patch(f"/api/v1/auth/users/{viewer_id}", json={"role": "sdet"}, headers=auth_headers)

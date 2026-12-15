@@ -22,57 +22,47 @@
       </div>
     </div>
 
-    <el-row :gutter="16" style="margin-bottom: 18px">
-      <el-col :xs="12" :sm="8" :md="4">
-        <el-card shadow="never" class="stat-card">
-          <div class="stat-top">
-            <span class="stat-label">{{ scopeMode === 'project' ? 'UI / 压测资产' : '项目总数' }}</span>
-            <span class="kpi-dot" style="background: #6366f1" />
-          </div>
-          <div class="stat-value">
-            {{ scopeMode === 'project' ? `${summary.ui_case_count} / ${summary.perf_task_count}` : summary.project_count }}
-          </div>
-        </el-card>
-      </el-col>
-      <el-col :xs="12" :sm="8" :md="5">
-        <el-card shadow="never" class="stat-card">
-          <div class="stat-top">
-            <span class="stat-label">接口用例总数</span>
-            <span class="kpi-dot" style="background: #0ea5e9" />
-          </div>
-          <div class="stat-value">{{ summary.case_count }}</div>
-        </el-card>
-      </el-col>
-      <el-col :xs="12" :sm="8" :md="5">
-        <el-card shadow="never" class="stat-card">
-          <div class="stat-top">
-            <span class="stat-label">测试套件数</span>
-            <span class="kpi-dot" style="background: #8b5cf6" />
-          </div>
-          <div class="stat-value">{{ summary.suite_count }}</div>
-        </el-card>
-      </el-col>
-      <el-col :xs="12" :sm="12" :md="5">
-        <el-card shadow="never" class="stat-card">
-          <div class="stat-top">
-            <span class="stat-label">活跃定时任务</span>
-            <span class="kpi-dot" style="background: #f59e0b" />
-          </div>
-          <div class="stat-value" style="color: var(--qa-accent)">{{ summary.active_schedule_count }}</div>
-        </el-card>
-      </el-col>
-      <el-col :xs="24" :sm="12" :md="5">
-        <el-card shadow="never" class="stat-card">
-          <div class="stat-top">
-            <span class="stat-label">近期执行通过率</span>
-            <span class="kpi-dot" :style="{ background: summary.recent_pass_rate >= 90 ? '#10b981' : '#f59e0b' }" />
-          </div>
-          <div class="stat-value" :style="{ color: summary.recent_pass_rate >= 90 ? '#10b981' : '#f59e0b' }">
-            {{ summary.recent_pass_rate }}%
-          </div>
-        </el-card>
-      </el-col>
-    </el-row>
+    <div class="kpi-grid">
+      <el-card shadow="never" class="stat-card">
+        <div class="stat-top">
+          <span class="stat-label">{{ scopeMode === 'project' ? 'UI / 压测资产' : '项目总数' }}</span>
+          <span class="kpi-dot" style="background: #6366f1" />
+        </div>
+        <div class="stat-value">
+          {{ scopeMode === 'project' ? `${summary.ui_case_count} / ${summary.perf_task_count}` : summary.project_count }}
+        </div>
+      </el-card>
+      <el-card shadow="never" class="stat-card">
+        <div class="stat-top">
+          <span class="stat-label">接口用例总数</span>
+          <span class="kpi-dot" style="background: #0ea5e9" />
+        </div>
+        <div class="stat-value">{{ summary.case_count }}</div>
+      </el-card>
+      <el-card shadow="never" class="stat-card">
+        <div class="stat-top">
+          <span class="stat-label">测试套件数</span>
+          <span class="kpi-dot" style="background: #8b5cf6" />
+        </div>
+        <div class="stat-value">{{ summary.suite_count }}</div>
+      </el-card>
+      <el-card shadow="never" class="stat-card">
+        <div class="stat-top">
+          <span class="stat-label">活跃定时任务</span>
+          <span class="kpi-dot" style="background: #f59e0b" />
+        </div>
+        <div class="stat-value" style="color: var(--qa-accent)">{{ summary.active_schedule_count }}</div>
+      </el-card>
+      <el-card shadow="never" class="stat-card">
+        <div class="stat-top">
+          <span class="stat-label">近期通过率 (近14次)</span>
+          <span class="kpi-dot" :style="{ background: summary.recent_pass_rate >= 90 ? '#10b981' : '#f59e0b' }" />
+        </div>
+        <div class="stat-value" :style="{ color: summary.recent_reports.length === 0 ? 'var(--qa-muted)' : summary.recent_pass_rate >= 90 ? '#10b981' : '#f59e0b' }">
+          {{ summary.recent_reports.length === 0 ? '暂无' : `${summary.recent_pass_rate}%` }}
+        </div>
+      </el-card>
+    </div>
 
     <el-row :gutter="16" style="margin-bottom: 18px">
       <el-col :xs="24" :lg="12" style="margin-bottom: 12px">
@@ -111,13 +101,13 @@
         <el-table-column prop="id" label="报告 ID" width="90" />
         <el-table-column label="触发方式" width="130">
           <template #default="{ row }">
-            <el-tag size="small" effect="plain">{{ row.trigger_type || 'manual' }}</el-tag>
+            <el-tag size="small" effect="plain">{{ formatTrigger(row.trigger_type) }}</el-tag>
           </template>
         </el-table-column>
         <el-table-column label="状态" width="100">
           <template #default="{ row }">
-            <el-tag :type="row.status === 'passed' ? 'success' : 'danger'">
-              {{ row.status === 'passed' ? '通过' : '失败' }}
+            <el-tag :type="formatStatus(row.status).type">
+              {{ formatStatus(row.status).label }}
             </el-tag>
           </template>
         </el-table-column>
@@ -125,7 +115,9 @@
           <template #default="{ row }">{{ row.passed }} / {{ row.total }}</template>
         </el-table-column>
         <el-table-column label="耗时 (ms)" prop="duration_ms" width="120" />
-        <el-table-column prop="created_at" label="执行时间" />
+        <el-table-column label="执行时间">
+          <template #default="{ row }">{{ formatTime(row.created_at) }}</template>
+        </el-table-column>
       </el-table>
     </el-card>
   </div>
@@ -137,6 +129,7 @@ import { useRouter } from 'vue-router'
 import * as echarts from 'echarts'
 import { api } from '@/api/client'
 import { useAppStore } from '@/stores/app'
+import { formatStatus, formatTime, formatTrigger } from '@/utils/format'
 
 const router = useRouter()
 const store = useAppStore()
@@ -289,6 +282,17 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 18px;
+}
+@media (max-width: 1100px) {
+  .kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 .stat-top {
   display: flex;
   align-items: center;

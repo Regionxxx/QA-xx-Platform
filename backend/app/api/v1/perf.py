@@ -5,7 +5,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.core.database import get_db
 from app.core.response import ok
-from app.core.security import get_current_user
+from app.core.security import get_current_user, require_roles
 from app.models.entities import PerfReport, PerfTask, Project, User
 from app.schemas.schemas import PerfTaskCreate
 from engine.perf_runner import generate_locustfile, run_load_test
@@ -67,7 +67,7 @@ async def create_perf_task(
     project_id: int,
     payload: PerfTaskCreate,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_roles("admin", "sdet", "tester")),
 ):
     project = (await db.execute(select(Project).where(Project.id == project_id))).scalar_one_or_none()
     if not project:
@@ -94,7 +94,7 @@ async def create_perf_task(
 async def delete_perf_task(
     task_id: int,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_roles("admin", "sdet", "tester")),
 ):
     task = (await db.execute(select(PerfTask).where(PerfTask.id == task_id))).scalar_one_or_none()
     if not task:
@@ -108,7 +108,7 @@ async def delete_perf_task(
 async def run_perf_task(
     task_id: int,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_roles("admin", "sdet", "tester")),
 ):
     task = (await db.execute(select(PerfTask).where(PerfTask.id == task_id))).scalar_one_or_none()
     if not task:

@@ -148,7 +148,7 @@
 
         <div v-if="currentReport.failure_screenshot_url">
           <h4 style="margin: 0 0 8px">失败现场自动截图</h4>
-          <img :src="currentReport.failure_screenshot_url" class="ui-screenshot" alt="Failure screenshot" />
+          <img :src="authImgUrl(currentReport.failure_screenshot_url)" class="ui-screenshot" alt="Failure screenshot" />
         </div>
 
         <h4 style="margin: 4px 0">步骤执行明细</h4>
@@ -169,7 +169,7 @@
 
         <div v-for="s in currentReport.steps_detail.filter((x: any) => x.screenshot)" :key="s.step_index">
           <h4 style="margin: 8px 0">步骤 #{{ s.step_index }} 截图</h4>
-          <img :src="`/api/v1/ui-screenshots/${s.screenshot}`" class="ui-screenshot" alt="Step screenshot" />
+          <img :src="authImgUrl(`/api/v1/ui-screenshots/${s.screenshot}`)" class="ui-screenshot" alt="Step screenshot" />
         </div>
       </div>
     </el-drawer>
@@ -309,6 +309,12 @@ async function handleDelete(id: number) {
 function openReportDrawer(row: any) {
   currentReport.value = row
   reportDrawerVisible.value = true
+}
+
+function authImgUrl(url: string) {
+  if (!url) return ''
+  const sep = url.includes('?') ? '&' : '?'
+  return `${url}${sep}token=${encodeURIComponent(store.token)}`
 }
 </script>
 

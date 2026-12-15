@@ -30,7 +30,7 @@ const router = createRouter({
         { path: 'ui-cases', name: 'UiCases', component: UiCasesView },
         { path: 'perf', name: 'Perf', component: PerfView },
         { path: 'reports', name: 'Reports', component: ReportsView },
-        { path: 'users', name: 'Users', component: UsersView },
+        { path: 'users', name: 'Users', component: UsersView, meta: { requiresAdmin: true } },
       ],
     },
   ],
@@ -38,9 +38,12 @@ const router = createRouter({
 
 router.beforeEach((to, _from, next) => {
   const token = localStorage.getItem('qa_token')
+  const user = JSON.parse(localStorage.getItem('qa_user') || 'null')
   if (to.path !== '/login' && !token) {
     next('/login')
   } else if (to.path === '/login' && token) {
+    next('/dashboard')
+  } else if (to.meta?.requiresAdmin && user?.role !== 'admin') {
     next('/dashboard')
   } else {
     next()

@@ -5,7 +5,7 @@ from sqlalchemy.orm import selectinload
 
 from app.core.database import get_db
 from app.core.response import ok
-from app.core.security import get_current_user
+from app.core.security import get_current_user, require_roles
 from app.models.entities import TestReport, User
 from app.schemas.schemas import ExecutionRunRequest
 from app.services.execution_service import execute_suite_or_cases, serialize_report
@@ -17,7 +17,7 @@ router = APIRouter(tags=["Executions & Reports"])
 async def run_execution(
     payload: ExecutionRunRequest,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_roles("admin", "sdet", "tester")),
 ):
     saved = await execute_suite_or_cases(
         db=db,

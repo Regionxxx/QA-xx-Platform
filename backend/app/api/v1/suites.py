@@ -5,8 +5,8 @@ from sqlalchemy.orm import selectinload
 
 from app.core.database import get_db
 from app.core.response import ok
-from app.core.security import get_current_user
-from app.models.entities import Project, SuiteCase, TestSuite, User
+from app.core.security import get_current_user, require_roles
+from app.models.entities import ApiCase, Project, SuiteCase, TestSuite, User
 from app.schemas.schemas import TestSuiteCreate, TestSuiteUpdate
 
 router = APIRouter(tags=["Test Suites"])
@@ -45,11 +45,22 @@ async def create_suite(
     project_id: int,
     payload: TestSuiteCreate,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_roles("admin", "sdet", "tester")),
 ):
     project = (await db.execute(select(Project).where(Project.id == project_id))).scalar_one_or_none()
     if not project:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found")
+
+    if payload.case_ids:
+        valid_ids = set(
+            (await db.execute(select(ApiCase.id).where(ApiCase.project_id == project_id, ApiCase.id.in_(payload.case_ids)))).scalars().all()
+        )
+        invalid = [cid for cid in payload.case_ids if cid not in valid_ids]
+        if invalid:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Case IDs do not belong to project {project_id}: {invalid}",
+            )
 
     suite = TestSuite(
         project_id=project_id,
@@ -72,12 +83,23 @@ async def update_suite(
     suite_id: int,
     payload: TestSuiteUpdate,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_roles("admin", "sdet", "tester")),
 ):
     stmt = select(TestSuite).options(selectinload(TestSuite.suite_cases)).where(TestSuite.id == suite_id)
     suite = (await db.execute(stmt)).scalar_one_or_none()
     if not suite:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Test suite not found")
+
+    if payload.case_ids:
+        valid_ids = set(
+            (await db.execute(select(ApiCase.id).where(ApiCase.project_id == suite.project_id, ApiCase.id.in_(payload.case_ids)))).scalars().all()
+        )
+        invalid = [cid for cid in payload.case_ids if cid not in valid_ids]
+        if invalid:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Case IDs do not belong to project {suite.project_id}: {invalid}",
+            )
 
     if payload.name is not None:
         suite.name = payload.name
@@ -99,7 +121,7 @@ async def update_suite(
 async def delete_suite(
     suite_id: int,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(get_current_user),
+    _: User = Depends(require_roles("admin", "sdet", "tester")),
 ):
     suite = (await db.execute(select(TestSuite).where(TestSuite.id == suite_id))).scalar_one_or_none()
     if not suite:

@@ -9,7 +9,7 @@ export interface ApiResponse<T = any> {
 
 const http = axios.create({
   baseURL: '/api/v1',
-  timeout: 30000,
+  timeout: 150000,
 })
 
 http.interceptors.request.use((config) => {
@@ -24,7 +24,15 @@ http.interceptors.response.use(
   (resp) => resp.data,
   (error) => {
     const status = error.response?.status
-    const detail = error.response?.data?.detail || error.message || '请求失败'
+    const rawDetail = error.response?.data?.detail
+    let detail = error.message || '请求失败'
+    if (typeof rawDetail === 'string') {
+      detail = rawDetail
+    } else if (Array.isArray(rawDetail)) {
+      detail = rawDetail.map((e: any) => `${(e.loc || []).slice(-1)[0] || '参数'}: ${e.msg}`).join('；')
+    } else if (rawDetail && typeof rawDetail === 'object' && rawDetail.message) {
+      detail = rawDetail.message
+    }
     if (status === 401 && !window.location.pathname.includes('/login')) {
       localStorage.removeItem('qa_token')
       localStorage.removeItem('qa_user')
