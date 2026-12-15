@@ -54,3 +54,31 @@ def test_ssrf_url_guard_schemes_and_private_toggle():
         validate_outbound_url("http://127.0.0.1:8000/health", block_private=True, allowed_hosts=["127.0.0.1"])
         == "http://127.0.0.1:8000/health"
     )
+
+
+def test_init_admin_env_bootstrap(monkeypatch):
+    import asyncio
+    from sqlalchemy import select
+    from app.core import config, database
+    from app.models.entities import User
+
+    monkeypatch.setattr(config.settings, "INIT_ADMIN_USERNAME", "bootstrap_admin")
+    monkeypatch.setattr(config.settings, "INIT_ADMIN_PASSWORD", "InitAdmin@2026")
+
+    async def _check():
+        # Run init_db against an isolated in-memory engine or check helper behavior
+        from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+
+        eng = create_async_engine("sqlite+aiosqlite:///:memory:")
+        sess_maker = async_sessionmaker(bind=eng, class_=AsyncSession, expire_on_commit=False)
+        monkeypatch.setattr(database, "engine", eng)
+        monkeypatch.setattr(database, "AsyncSessionLocal", sess_maker)
+
+        await database.init_db()
+        async with sess_maker() as s:
+            u = (await s.execute(select(User).where(User.username == "bootstrap_admin"))).scalar_one_or_none()
+            assert u is not None
+            assert u.role == "admin"
+        await eng.dispose()
+
+    asyncio.run(_check())

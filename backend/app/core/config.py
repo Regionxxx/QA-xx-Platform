@@ -37,6 +37,8 @@ class Settings:
     )
     BLOCK_PRIVATE_NETWORK: bool = os.getenv("QA_BLOCK_PRIVATE_NETWORK", "false").lower() == "true"
     ALLOWED_OUTBOUND_HOSTS: List[str] = _parse_csv(os.getenv("QA_ALLOWED_HOSTS", ""))
+    INIT_ADMIN_USERNAME: str = os.getenv("QA_INIT_ADMIN_USERNAME", "").strip()
+    INIT_ADMIN_PASSWORD: str = os.getenv("QA_INIT_ADMIN_PASSWORD", "").strip()
 
 
 settings = Settings()

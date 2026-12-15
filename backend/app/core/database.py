@@ -38,17 +38,40 @@ AsyncSessionLocal = async_sessionmaker(
 
 async def init_db() -> None:
     # Ensure ORM models are imported before metadata.create_all
+    import logging
     from sqlalchemy import select
+    from app.core.security import hash_password
     from app.models import entities  # noqa: F401
     from app.models.entities import User
+
+    logger = logging.getLogger(__name__)
 
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
 
-    # Smooth upgrade: if users exist but no admin is assigned yet, promote the first user
     async with AsyncSessionLocal() as session:
         has_admin = (await session.execute(select(User).where(User.role == "admin").limit(1))).scalar_one_or_none()
         if not has_admin:
+            # Enterprise bootstrap: create initial admin from env vars if provided
+            if settings.INIT_ADMIN_USERNAME and settings.INIT_ADMIN_PASSWORD:
+                existing = (
+                    await session.execute(select(User).where(User.username == settings.INIT_ADMIN_USERNAME))
+                ).scalar_one_or_none()
+                if existing:
+                    existing.role = "admin"
+                else:
+                    session.add(
+                        User(
+                            username=settings.INIT_ADMIN_USERNAME,
+                            password_hash=hash_password(settings.INIT_ADMIN_PASSWORD),
+                            role="admin",
+                        )
+                    )
+                await session.commit()
+                logger.info("Bootstrapped initial admin user '%s' from environment variables.", settings.INIT_ADMIN_USERNAME)
+                return
+
+            # Smooth upgrade fallback: promote first existing user if no admin exists yet
             first_user = (await session.execute(select(User).order_by(User.id.asc()).limit(1))).scalar_one_or_none()
             if first_user:
                 first_user.role = "admin"

@@ -13,6 +13,8 @@ services:
       - QA_CORS_ORIGINS=${QA_CORS_ORIGINS:-http://127.0.0.1:8080,http://localhost:8080}
       - QA_BLOCK_PRIVATE_NETWORK=${QA_BLOCK_PRIVATE_NETWORK:-false}
       - QA_ALLOWED_HOSTS=${QA_ALLOWED_HOSTS:-}
+      - QA_INIT_ADMIN_USERNAME=${QA_INIT_ADMIN_USERNAME:-}
+      - QA_INIT_ADMIN_PASSWORD=${QA_INIT_ADMIN_PASSWORD:-}
     volumes:
       - qa_data:/app/data
       - qa_screenshots:/app/backend/ui_screenshots
