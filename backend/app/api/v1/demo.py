@@ -2,6 +2,7 @@ from typing import Any, Dict, Optional
 import uuid
 
 from fastapi import APIRouter, Header, HTTPException, status
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
 from app.core.response import ok
@@ -58,3 +59,37 @@ async def demo_get_order(
     if not order:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Order not found")
     return ok(order)
+
+
+@router.get("/ui-page", response_class=HTMLResponse)
+async def demo_ui_page():
+    return """<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>QA-xx-Platform UI 演示靶场</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #f8fafc; display: flex; justify-content: center; padding-top: 64px; }
+    .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 28px; width: 360px; box-shadow: 0 4px 16px rgba(15,23,42,0.06); }
+    h2 { margin: 0 0 16px; font-size: 20px; color: #0f172a; }
+    input { width: 100%; padding: 10px; margin-bottom: 12px; border: 1px solid #cbd5e1; border-radius: 6px; box-sizing: border-box; }
+    button { width: 100%; padding: 10px; background: #4f46e5; color: #fff; border: none; border-radius: 6px; font-size: 14px; cursor: pointer; }
+    #result-msg { margin-top: 14px; font-weight: 600; color: #16a34a; min-height: 22px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2>UI 自动化演示靶场</h2>
+    <input id="username" placeholder="输入测试账号 (例如 qa_sdet)" />
+    <input id="password" type="password" placeholder="输入密码" />
+    <button id="login-btn" onclick="handleLogin()">模拟登录提交</button>
+    <div id="result-msg"></div>
+  </div>
+  <script>
+    function handleLogin() {
+      var u = document.getElementById('username').value || 'guest';
+      document.getElementById('result-msg').innerText = '登录成功：欢迎 ' + u;
+    }
+  </script>
+</body>
+</html>"""

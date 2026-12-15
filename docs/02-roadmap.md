@@ -21,9 +21,10 @@
 - [x] 多平台 Webhook 告警通知（钉钉 / 企业微信 / 飞书 / 自定义 JSON + 一键连通性测试）
 - [x] 工作台 ECharts 双图趋势看板（近期回归通过率折线图 + 执行总耗时柱状图）
 
-## Phase 3：UI 自动化测试接入
-- [ ] Playwright 执行引擎封装（元素库、关键字动作、自动等待）
-- [ ] 失败自动截图、Trace 回放与报告集成
+## Phase 3：UI 自动化测试接入（已完成）
+- [x] Playwright 执行引擎封装 (`engine/ui_runner/`)：支持 9 种关键字动作、自动复用系统 Chrome/Edge、无头/有头切换
+- [x] 失败自动截图留痕 + 步骤级手动截图 + 静态截图预览接口与内置 HTML 演示靶场 (`/api/v1/demo/ui-page`)
+- [x] 前端可视化步骤编排器与 UI 执行报告抽屉 (`UiCasesView.vue`)
 
 ## Phase 4：性能测试模块接入
 - [ ] Locust 压测任务封装与接口用例一键转压测

@@ -33,6 +33,10 @@
           <el-icon><Connection /></el-icon>
           <span>接口自动化</span>
         </el-menu-item>
+        <el-menu-item index="/ui-cases">
+          <el-icon><Monitor /></el-icon>
+          <span>UI 自动化</span>
+        </el-menu-item>
         <el-menu-item index="/suites">
           <el-icon><Collection /></el-icon>
           <span>测试套件</span>
@@ -84,6 +88,7 @@ import {
   DataBoard,
   DocumentChecked,
   FolderOpened,
+  Monitor,
   Setting,
   Timer,
 } from '@element-plus/icons-vue'

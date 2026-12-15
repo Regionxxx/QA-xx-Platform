@@ -53,6 +53,7 @@ allure-results/
 allure-report/
 playwright-report/
 test-results/
+ui_screenshots/
 
 # IDEs & OS
 .vscode/

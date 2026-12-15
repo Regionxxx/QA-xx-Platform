@@ -134,3 +134,24 @@ class ScheduledTaskUpdate(BaseModel):
 class WebhookTestRequest(BaseModel):
     webhook_type: str = Field(default="custom")
     webhook_url: str = Field(..., min_length=1)
+
+
+class UiCaseCreate(BaseModel):
+    name: str = Field(..., min_length=1, max_length=128)
+    start_url: str = Field(default="")
+    steps: List[Dict[str, Any]] = Field(default_factory=list)
+    headless: bool = True
+    description: str = ""
+
+
+class UiCaseUpdate(BaseModel):
+    name: Optional[str] = None
+    start_url: Optional[str] = None
+    steps: Optional[List[Dict[str, Any]]] = None
+    headless: Optional[bool] = None
+    description: Optional[str] = None
+
+
+class UiRunRequest(BaseModel):
+    headless: Optional[bool] = None
+    base_url: str = ""

@@ -105,4 +105,14 @@ export const api = {
   triggerSchedule: (taskId: number) => http.post<any, ApiResponse>(`/schedules/${taskId}/trigger`),
   testWebhook: (payload: { webhook_type: string; webhook_url: string }) =>
     http.post<any, ApiResponse>('/schedules/test-webhook', payload),
+
+  // UI Automation (Playwright)
+  listUiCases: (projectId: number) => http.get<any, ApiResponse>(`/projects/${projectId}/ui-cases`),
+  createUiCase: (projectId: number, payload: any) =>
+    http.post<any, ApiResponse>(`/projects/${projectId}/ui-cases`, payload),
+  updateUiCase: (caseId: number, payload: any) => http.put<any, ApiResponse>(`/ui-cases/${caseId}`, payload),
+  deleteUiCase: (caseId: number) => http.delete<any, ApiResponse>(`/ui-cases/${caseId}`),
+  runUiCase: (caseId: number, payload?: { headless?: boolean; base_url?: string }) =>
+    http.post<any, ApiResponse>(`/ui-cases/${caseId}/run`, payload || {}),
+  listUiReports: (projectId: number) => http.get<any, ApiResponse>(`/projects/${projectId}/ui-reports`),
 }
