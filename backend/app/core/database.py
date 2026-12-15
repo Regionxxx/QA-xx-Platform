@@ -48,6 +48,13 @@ async def init_db() -> None:
 
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        if settings.DATABASE_URL.startswith("sqlite"):
+            from sqlalchemy import text
+
+            cols = (await conn.execute(text("PRAGMA table_info(api_cases)"))).fetchall()
+            col_names = {row[1] for row in cols}
+            if cols and "dataset" not in col_names:
+                await conn.execute(text("ALTER TABLE api_cases ADD COLUMN dataset JSON NOT NULL DEFAULT '[]'"))
 
     async with AsyncSessionLocal() as session:
         has_admin = (await session.execute(select(User).where(User.role == "admin").limit(1))).scalar_one_or_none()

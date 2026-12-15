@@ -15,12 +15,25 @@
           <el-radio-button value="project" :disabled="!store.currentProjectId">当前项目</el-radio-button>
           <el-radio-button value="all">全部项目</el-radio-button>
         </el-radio-group>
-        <el-button plain @click="router.push('/api-cases')">+ 接口用例</el-button>
-        <el-button plain @click="router.push('/ui-cases')">+ UI 自动化</el-button>
-        <el-button plain @click="router.push('/perf')">+ 性能压测</el-button>
+        <template v-if="store.canWriteAsset">
+          <el-button type="success" plain :loading="seeding" @click="handleSeedDemo">一键导入演示工程</el-button>
+          <el-button plain @click="router.push('/api-cases')">接口用例</el-button>
+          <el-button plain @click="router.push('/ui-cases')">UI 自动化</el-button>
+          <el-button plain @click="router.push('/perf')">性能压测</el-button>
+        </template>
+        <el-tag v-else type="info" effect="plain">只读浏览模式</el-tag>
         <el-button type="primary" @click="loadSummary" :loading="loading">刷新</el-button>
       </div>
     </div>
+
+    <el-alert
+      v-if="summary.project_count === 0 && store.canWriteAsset"
+      title="首次启动空库提示：点击右上角「一键导入演示工程」，5 秒自动生成完整的接口串联、数据驱动、Playwright UI 与性能压测示例及首份测试报告！"
+      type="info"
+      show-icon
+      :closable="false"
+      style="margin-bottom: 16px"
+    />
 
     <div class="kpi-grid">
       <el-card shadow="never" class="stat-card">
@@ -126,6 +139,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
 import * as echarts from 'echarts'
 import { api } from '@/api/client'
 import { useAppStore } from '@/stores/app'
@@ -134,6 +148,7 @@ import { formatStatus, formatTime, formatTrigger } from '@/utils/format'
 const router = useRouter()
 const store = useAppStore()
 const loading = ref(false)
+const seeding = ref(false)
 const scopeMode = ref<'project' | 'all'>(store.currentProjectId ? 'project' : 'all')
 const passRateChartRef = ref<HTMLElement | null>(null)
 const durationChartRef = ref<HTMLElement | null>(null)
@@ -237,6 +252,20 @@ function renderCharts() {
 function handleResize() {
   passChart?.resize()
   durChart?.resize()
+}
+
+async function handleSeedDemo() {
+  seeding.value = true
+  try {
+    const res = await api.seedDemoWorkspace()
+    await store.fetchProjects()
+    store.setCurrentProject(res.data.project_id)
+    scopeMode.value = 'project'
+    await loadSummary()
+    ElMessage.success(`演示工程「${res.data.project_name}」已初始化并完成首次回归！`)
+  } finally {
+    seeding.value = false
+  }
 }
 
 async function loadSummary() {

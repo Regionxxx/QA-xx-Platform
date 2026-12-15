@@ -1,40 +1,57 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
+import random
 import re
-from typing import Any, Dict, List, Optional, Tuple
+import time
+from typing import Any, Callable, Dict, List, Optional, Tuple
+import uuid
 
-_VAR_FULL_PATTERN = re.compile(r"^\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}$")
-_VAR_INLINE_PATTERN = re.compile(r"\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}")
+_VAR_FULL_PATTERN = re.compile(r"^\{\{\s*(\$?[a-zA-Z0-9_.-]+)\s*\}\}$")
+_VAR_INLINE_PATTERN = re.compile(r"\{\{\s*(\$?[a-zA-Z0-9_.-]+)\s*\}\}")
 _TOKEN_PATTERN = re.compile(r"([^[.\]]+)|\[(\d+)\]")
 
+_BUILTIN_FUNCTIONS: Dict[str, Callable[[], Any]] = {
+    "$uuid": lambda: uuid.uuid4().hex[:12],
+    "$uuid4": lambda: str(uuid.uuid4()),
+    "$timestamp": lambda: int(time.time()),
+    "$timestamp_ms": lambda: int(time.time() * 1000),
+    "$random_int": lambda: random.randint(1000, 9999),
+    "$iso_date": lambda: datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+}
 
-def render_template(value: Any, variables: Dict[str, Any]) -> Any:
-    """Recursively render {{var}} placeholders inside str/dict/list."""
-    if not variables:
-        return value
+
+def _resolve_key(key: str, variables: Dict[str, Any]) -> Tuple[bool, Any]:
+    if variables and key in variables:
+        return True, variables[key]
+    fn = _BUILTIN_FUNCTIONS.get(key)
+    if fn is not None:
+        return True, fn()
+    return False, None
+
+
+def render_template(value: Any, variables: Optional[Dict[str, Any]] = None) -> Any:
+    """Recursively render {{var}} and built-in {{$fn}} placeholders inside str/dict/list."""
+    vars_dict = variables or {}
 
     if isinstance(value, str):
         full_match = _VAR_FULL_PATTERN.match(value)
         if full_match:
-            key = full_match.group(1)
-            if key in variables:
-                return variables[key]
-            return value
+            found, resolved = _resolve_key(full_match.group(1), vars_dict)
+            return resolved if found else value
 
         def _replace(match: re.Match) -> str:
-            key = match.group(1)
-            if key in variables:
-                return str(variables[key])
-            return match.group(0)
+            found, resolved = _resolve_key(match.group(1), vars_dict)
+            return str(resolved) if found else match.group(0)
 
         return _VAR_INLINE_PATTERN.sub(_replace, value)
 
     if isinstance(value, list):
-        return [render_template(item, variables) for item in value]
+        return [render_template(item, vars_dict) for item in value]
 
     if isinstance(value, dict):
         return {
-            render_template(k, variables) if isinstance(k, str) else k: render_template(v, variables)
+            render_template(k, vars_dict) if isinstance(k, str) else k: render_template(v, vars_dict)
             for k, v in value.items()
         }
 

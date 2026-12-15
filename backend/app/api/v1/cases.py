@@ -34,6 +34,7 @@ def _serialize_case(c: ApiCase) -> dict:
         "body": c.body,
         "extractors": c.extractors,
         "assertions": c.assertions,
+        "dataset": c.dataset or [],
         "description": c.description,
         "created_at": c.created_at.isoformat(),
         "updated_at": c.updated_at.isoformat() if c.updated_at else None,
@@ -75,6 +76,7 @@ async def create_case(
         body=payload.body,
         extractors=payload.extractors,
         assertions=payload.assertions,
+        dataset=payload.dataset,
         description=payload.description,
     )
     db.add(case)
@@ -94,7 +96,7 @@ async def update_case(
     if not case:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="API case not found")
 
-    for field in ("name", "method", "path", "headers", "params", "body", "extractors", "assertions", "description"):
+    for field in ("name", "method", "path", "headers", "params", "body", "extractors", "assertions", "dataset", "description"):
         val = getattr(payload, field)
         if val is not None:
             setattr(case, field, val.upper() if field == "method" else val)

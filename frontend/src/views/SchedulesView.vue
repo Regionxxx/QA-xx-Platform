@@ -5,7 +5,7 @@
         <h2 class="page-title">定时巡检与告警通知</h2>
         <p class="page-subtitle">配置 Cron 定时自动回归、失败重跑策略以及钉钉 / 企业微信 / 飞书 / 自定义 Webhook 告警</p>
       </div>
-      <el-button type="primary" :disabled="!store.currentProjectId" @click="openDialog()">新建定时任务</el-button>
+      <el-button v-if="store.canManageOps" type="primary" :disabled="!store.currentProjectId" @click="openDialog()">新建定时任务</el-button>
     </div>
 
     <el-empty v-if="!store.currentProjectId" description="请先选择项目" />
@@ -41,10 +41,10 @@
         </el-table-column>
         <el-table-column label="启停" width="80">
           <template #default="{ row }">
-            <el-switch :model-value="row.is_enabled" @change="handleToggle(row)" />
+            <el-switch :model-value="row.is_enabled" :disabled="!store.canManageOps" @change="handleToggle(row)" />
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="210">
+        <el-table-column v-if="store.canManageOps" label="操作" width="210">
           <template #default="{ row }">
             <el-button link type="success" :loading="triggeringId === row.id" @click="handleTrigger(row)">
               立即运行

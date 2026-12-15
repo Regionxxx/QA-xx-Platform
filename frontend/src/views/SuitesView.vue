@@ -5,7 +5,7 @@
         <h2 class="page-title">测试套件编排</h2>
         <p class="page-subtitle">按顺序串联多个接口用例，触发 Pytest 引擎执行完整业务场景并生成报告</p>
       </div>
-      <el-button type="primary" :disabled="!store.currentProjectId" @click="openDialog()">新建套件</el-button>
+      <el-button v-if="store.canWriteAsset" type="primary" :disabled="!store.currentProjectId" @click="openDialog()">新建套件</el-button>
     </div>
 
     <el-empty v-if="!store.currentProjectId" description="请先选择项目" />
@@ -18,7 +18,7 @@
         <el-table-column label="包含用例数" width="120">
           <template #default="{ row }">{{ row.case_ids.length }} 条</template>
         </el-table-column>
-        <el-table-column label="操作" width="230">
+        <el-table-column v-if="store.canWriteAsset" label="操作" width="230">
           <template #default="{ row }">
             <el-button link type="success" @click="openRunDialog(row)">一键运行</el-button>
             <el-button link type="primary" @click="openDialog(row)">编辑</el-button>

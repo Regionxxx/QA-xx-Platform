@@ -52,6 +52,7 @@ class ApiCaseCreate(BaseModel):
     body: Optional[Any] = None
     extractors: List[Dict[str, Any]] = Field(default_factory=list)
     assertions: List[Dict[str, Any]] = Field(default_factory=list)
+    dataset: List[Dict[str, Any]] = Field(default_factory=list)
     description: str = ""
 
 
@@ -64,6 +65,7 @@ class ApiCaseUpdate(BaseModel):
     body: Optional[Any] = None
     extractors: Optional[List[Dict[str, Any]]] = None
     assertions: Optional[List[Dict[str, Any]]] = None
+    dataset: Optional[List[Dict[str, Any]]] = None
     description: Optional[str] = None
 
 

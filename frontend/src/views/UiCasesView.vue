@@ -5,7 +5,7 @@
         <h2 class="page-title">UI 自动化测试 (Playwright)</h2>
         <p class="page-subtitle">关键字驱动浏览器步骤编排，支持无头/有头模式运行、步骤截图与失败自动留痕</p>
       </div>
-      <div style="display: flex; gap: 8px">
+      <div v-if="store.canWriteAsset" style="display: flex; gap: 8px">
         <el-button :disabled="!store.currentProjectId" @click="createDemoUiCase">一键生成靶场演示用例</el-button>
         <el-button type="primary" :disabled="!store.currentProjectId" @click="openDialog()">新建 UI 用例</el-button>
       </div>
@@ -30,7 +30,7 @@
                 </el-tag>
               </template>
             </el-table-column>
-            <el-table-column label="操作" width="220">
+            <el-table-column v-if="store.canWriteAsset" label="操作" width="220">
               <template #default="{ row }">
                 <el-button link type="success" :loading="runningId === row.id" @click="handleRun(row)">
                   运行

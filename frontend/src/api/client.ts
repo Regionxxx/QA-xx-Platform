@@ -60,6 +60,7 @@ export const api = {
     http.get<any, ApiResponse>('/dashboard/summary', {
       params: projectId ? { project_id: projectId } : {},
     }),
+  seedDemoWorkspace: () => http.post<any, ApiResponse>('/demo/seed', {}),
 
   // Projects
   listProjects: () => http.get<any, ApiResponse>('/projects'),

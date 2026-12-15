@@ -5,7 +5,7 @@
         <h2 class="page-title">项目管理</h2>
         <p class="page-subtitle">按业务线隔离环境配置、接口用例、测试套件与报告</p>
       </div>
-      <el-button type="primary" @click="openDialog()">新建项目</el-button>
+      <el-button v-if="store.canManageOps" type="primary" @click="openDialog()">新建项目</el-button>
     </div>
 
     <el-card shadow="never">
@@ -17,8 +17,8 @@
         <el-table-column label="操作" width="220">
           <template #default="{ row }">
             <el-button link type="primary" @click="store.setCurrentProject(row.id)">设为当前</el-button>
-            <el-button link type="primary" @click="openDialog(row)">编辑</el-button>
-            <el-button link type="danger" @click="handleDelete(row.id)">删除</el-button>
+            <el-button v-if="store.canManageOps" link type="primary" @click="openDialog(row)">编辑</el-button>
+            <el-button v-if="store.isAdmin" link type="danger" @click="handleDelete(row.id)">删除</el-button>
           </template>
         </el-table-column>
       </el-table>

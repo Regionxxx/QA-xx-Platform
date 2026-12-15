@@ -5,7 +5,7 @@
         <h2 class="page-title">性能压测中心</h2>
         <p class="page-subtitle">内置高并发异步压测引擎（RPS / P95 / P99 / 错误率实时分析），并支持一键导出标准 Locust 脚本</p>
       </div>
-      <div style="display: flex; gap: 8px">
+      <div v-if="store.canWriteAsset" style="display: flex; gap: 8px">
         <el-button :disabled="!store.currentProjectId" @click="createDemoPerf">一键生成演示压测</el-button>
         <el-button type="primary" :disabled="!store.currentProjectId" @click="dialogVisible = true">新建压测任务</el-button>
       </div>
@@ -25,11 +25,11 @@
             </el-table-column>
             <el-table-column label="操作" width="260">
               <template #default="{ row }">
-                <el-button link type="success" :loading="runningId === row.id" @click="handleRun(row)">
+                <el-button v-if="store.canWriteAsset" link type="success" :loading="runningId === row.id" @click="handleRun(row)">
                   开始压测
                 </el-button>
                 <el-button link type="primary" @click="handleExportLocust(row)">导出 Locust</el-button>
-                <el-button link type="danger" @click="handleDelete(row.id)">删除</el-button>
+                <el-button v-if="store.canWriteAsset" link type="danger" @click="handleDelete(row.id)">删除</el-button>
               </template>
             </el-table-column>
           </el-table>

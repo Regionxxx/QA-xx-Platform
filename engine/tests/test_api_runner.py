@@ -116,3 +116,53 @@ def test_run_plan_chained_cases_with_mock_transport():
     assert report["total"] == 2
     assert report["passed"] == 2
     assert report["final_variables"]["order_id"] == "ORD-001"
+
+
+def test_dynamic_builtin_functions_and_data_driven_dataset():
+    rendered = render_template(
+        {"req_id": "req-{{$uuid}}", "ts": "{{$timestamp}}", "rand": "{{$random_int}}"},
+        {},
+    )
+    assert rendered["req_id"].startswith("req-") and len(rendered["req_id"]) == 16
+    assert isinstance(rendered["ts"], int) and rendered["ts"] > 1700000000
+    assert isinstance(rendered["rand"], int) and 1000 <= rendered["rand"] <= 9999
+
+    seen_users = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        import json as _json
+
+        payload = _json.loads(request.content.decode("utf-8"))
+        seen_users.append(payload["username"])
+        return httpx.Response(200, json={"code": 0, "user": payload["username"]})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    plan = {
+        "base_url": "http://mock.local",
+        "cases": [
+            {
+                "id": 10,
+                "name": "参数化登录验证",
+                "method": "POST",
+                "path": "/login",
+                "body": {"username": "{{u}}", "nonce": "{{$uuid}}"},
+                "dataset": [
+                    {"_case_label": "管理员账号", "u": "admin_user"},
+                    {"_case_label": "测试员账号", "u": "qa_user"},
+                    {"_case_label": "访客账号", "u": "guest_user"},
+                ],
+                "assertions": [
+                    {"type": "status_code", "operator": "eq", "expected": 200},
+                    {"type": "jsonpath", "expr": "$.user", "operator": "eq", "expected": "{{u}}"},
+                ],
+            }
+        ],
+    }
+    report = run_plan(plan, use_pytest=False, client=client)
+    client.close()
+
+    assert report["status"] == "passed"
+    assert report["total"] == 3
+    assert report["passed"] == 3
+    assert seen_users == ["admin_user", "qa_user", "guest_user"]
+    assert report["details"][0]["case_name"] == "参数化登录验证 [管理员账号]"

@@ -5,7 +5,7 @@
         <h2 class="page-title">环境配置</h2>
         <p class="page-subtitle">配置 Base URL、公共 Headers 与环境变量（支持 <code v-pre>{{var}}</code> 模板引用）</p>
       </div>
-      <el-button type="primary" :disabled="!store.currentProjectId" @click="openDialog()">新建环境</el-button>
+      <el-button v-if="store.canManageOps" type="primary" :disabled="!store.currentProjectId" @click="openDialog()">新建环境</el-button>
     </div>
 
     <el-empty v-if="!store.currentProjectId" description="请先在项目管理中创建并选择一个项目" />
@@ -19,7 +19,7 @@
             <code>{{ JSON.stringify(row.variables) }}</code>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="160">
+        <el-table-column v-if="store.canManageOps" label="操作" width="160">
           <template #default="{ row }">
             <el-button link type="primary" @click="openDialog(row)">编辑</el-button>
             <el-button link type="danger" @click="handleDelete(row.id)">删除</el-button>

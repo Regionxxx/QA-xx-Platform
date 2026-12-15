@@ -27,6 +27,27 @@ def _build_url(base_url: str, path: str) -> str:
     return f"{base}{path_str}"
 
 
+def expand_data_driven_cases(cases: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Expand any case with a non-empty `dataset` list into multiple parameterized steps."""
+    expanded: List[Dict[str, Any]] = []
+    for spec in cases or []:
+        dataset = spec.get("dataset")
+        if isinstance(dataset, list) and len(dataset) > 0:
+            for idx, row in enumerate(dataset, start=1):
+                if isinstance(row, dict):
+                    cloned = dict(spec)
+                    label = row.get("_case_label") or f"Row {idx}"
+                    cloned["name"] = f"{spec.get('name') or 'Case'} [{label}]"
+                    cloned["_row_vars"] = row
+                    cloned.pop("dataset", None)
+                    expanded.append(cloned)
+                else:
+                    expanded.append(spec)
+        else:
+            expanded.append(spec)
+    return expanded
+
+
 def execute_single_request(
     case_spec: Dict[str, Any],
     base_url: str,
@@ -40,17 +61,22 @@ def execute_single_request(
     case_name = case_spec.get("name") or f"Case-{case_id}"
     method = (case_spec.get("method") or "GET").upper()
 
-    rendered_path = render_template(case_spec.get("path") or "", context_vars)
-    url = _build_url(render_template(base_url, context_vars), str(rendered_path))
+    render_vars: Dict[str, Any] = dict(context_vars)
+    row_vars = case_spec.get("_row_vars")
+    if isinstance(row_vars, dict):
+        render_vars.update(row_vars)
+
+    rendered_path = render_template(case_spec.get("path") or "", render_vars)
+    url = _build_url(render_template(base_url, render_vars), str(rendered_path))
 
     merged_headers: Dict[str, Any] = {}
     if env_headers:
-        merged_headers.update(render_template(env_headers, context_vars))
+        merged_headers.update(render_template(env_headers, render_vars))
     if case_spec.get("headers"):
-        merged_headers.update(render_template(case_spec["headers"], context_vars))
+        merged_headers.update(render_template(case_spec["headers"], render_vars))
 
-    params = render_template(case_spec.get("params") or {}, context_vars)
-    body = render_template(case_spec.get("body"), context_vars)
+    params = render_template(case_spec.get("params") or {}, render_vars)
+    body = render_template(case_spec.get("body"), render_vars)
 
     request_snapshot = {
         "method": method,
@@ -94,13 +120,14 @@ def execute_single_request(
             context_vars=context_vars,
         )
 
+        render_vars.update(extracted_vars)
         all_passed, assertion_results = evaluate_assertions(
             assertions=case_spec.get("assertions"),
             status_code=resp.status_code,
             response_json=resp_json,
             response_text=resp_text,
             duration_ms=duration_ms,
-            context_vars=context_vars,
+            context_vars=render_vars,
         )
 
         failed_messages = [r["message"] for r in assertion_results if not r["passed"]]
@@ -147,7 +174,7 @@ def execute_plan_direct(plan: Dict[str, Any], client: Optional[httpx.Client] = N
     base_url = plan.get("base_url") or ""
     env_headers = plan.get("headers") or {}
     context_vars: Dict[str, Any] = dict(plan.get("variables") or {})
-    cases: List[Dict[str, Any]] = plan.get("cases") or []
+    cases: List[Dict[str, Any]] = expand_data_driven_cases(plan.get("cases") or [])
 
     details: List[Dict[str, Any]] = []
     start_total = time.perf_counter()

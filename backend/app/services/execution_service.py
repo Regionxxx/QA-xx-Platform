@@ -47,6 +47,7 @@ def _case_to_spec(c: ApiCase) -> Dict[str, Any]:
         "body": c.body,
         "extractors": c.extractors or [],
         "assertions": c.assertions or [],
+        "dataset": c.dataset or [],
     }
 
 

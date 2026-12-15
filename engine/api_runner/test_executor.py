@@ -9,7 +9,7 @@ from typing import Any, Dict, List
 import httpx
 import pytest
 
-from engine.api_runner.runner import execute_single_request
+from engine.api_runner.runner import execute_single_request, expand_data_driven_cases
 
 
 def _load_plan() -> Dict[str, Any]:
@@ -50,7 +50,7 @@ def shared_http_client():
 
 @pytest.mark.parametrize(
     "case_spec",
-    _PLAN.get("cases") or [],
+    expand_data_driven_cases(_PLAN.get("cases") or []),
     ids=lambda c: f"{c.get('id', 'x')}_{c.get('name', 'case')}",
 )
 def test_api_case(case_spec: Dict[str, Any], shared_http_client: httpx.Client):

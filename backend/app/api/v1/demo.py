@@ -1,11 +1,26 @@
 from typing import Any, Dict, Optional
 import uuid
 
-from fastapi import APIRouter, Header, HTTPException, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.database import get_db
 from app.core.response import ok
+from app.core.security import require_roles
+from app.models.entities import (
+    ApiCase,
+    Environment,
+    PerfTask,
+    Project,
+    SuiteCase,
+    TestSuite,
+    UiCase,
+    User,
+)
+from app.services.execution_service import execute_suite_or_cases
 
 router = APIRouter(prefix="/demo", tags=["Demo SUT (Built-in Target)"])
 
@@ -21,6 +36,10 @@ class DemoLoginRequest(BaseModel):
 class DemoOrderCreate(BaseModel):
     product: str = "cloud-server-4c8g"
     quantity: int = 1
+
+
+class DemoSeedRequest(BaseModel):
+    target_base_url: Optional[str] = None
 
 
 @router.post("/login")
@@ -93,3 +112,170 @@ async def demo_ui_page():
   </script>
 </body>
 </html>"""
+
+
+@router.post("/seed")
+async def seed_demo_workspace(
+    request: Request,
+    payload: Optional[DemoSeedRequest] = None,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_roles("admin", "sdet", "tester")),
+):
+    """One-click populate a full-stack demo project (API + Data-Driven + UI + Perf + Initial Report)."""
+    base_url = (payload.target_base_url if payload and payload.target_base_url else str(request.base_url)).rstrip("/")
+    proj_name = "云管平台全链路质量演示"
+
+    project = (await db.execute(select(Project).where(Project.name == proj_name))).scalar_one_or_none()
+    if not project:
+        project = Project(
+            name=proj_name,
+            description="内置全链路演示项目：涵盖接口串联、{{$uuid}} 动态函数、数据驱动、Playwright UI 与性能压测",
+            owner_id=current_user.id,
+        )
+        db.add(project)
+        await db.flush()
+
+    env = (
+        await db.execute(select(Environment).where(Environment.project_id == project.id, Environment.name == "LOCAL"))
+    ).scalar_one_or_none()
+    if not env:
+        env = Environment(
+            project_id=project.id,
+            name="LOCAL",
+            base_url=base_url,
+            headers={"X-Client": "QA-xx-Platform"},
+            variables={"demo_user": "cloud_admin", "spec_prefix": "ecs-8c16g"},
+        )
+        db.add(env)
+        await db.flush()
+
+    existing_cases = (await db.execute(select(ApiCase).where(ApiCase.project_id == project.id))).scalars().all()
+    if not existing_cases:
+        c1 = ApiCase(
+            project_id=project.id,
+            name="1-租户鉴权获取Token",
+            method="POST",
+            path="/api/v1/demo/login",
+            body={"username": "{{demo_user}}"},
+            extractors=[{"name": "sut_token", "source": "json", "expr": "$.data.access_token"}],
+            assertions=[
+                {"type": "status_code", "operator": "eq", "expected": 200},
+                {"type": "jsonpath", "expr": "$.code", "operator": "eq", "expected": 0},
+            ],
+        )
+        c2 = ApiCase(
+            project_id=project.id,
+            name="2-动态唯一标识创建云主机订单",
+            method="POST",
+            path="/api/v1/demo/orders",
+            headers={"Authorization": "Bearer {{sut_token}}"},
+            body={"product": "{{spec_prefix}}-{{$uuid}}", "quantity": 1},
+            extractors=[
+                {"name": "order_id", "source": "json", "expr": "$.data.order_id"},
+                {"name": "created_product", "source": "json", "expr": "$.data.product"},
+            ],
+            assertions=[
+                {"type": "status_code", "operator": "eq", "expected": 201},
+                {"type": "jsonpath", "expr": "$.data.status", "operator": "eq", "expected": "CREATED"},
+            ],
+        )
+        c3 = ApiCase(
+            project_id=project.id,
+            name="3-回查订单状态闭环校验",
+            method="GET",
+            path="/api/v1/demo/orders/{{order_id}}",
+            headers={"Authorization": "Bearer {{sut_token}}"},
+            assertions=[
+                {"type": "status_code", "operator": "eq", "expected": 200},
+                {"type": "jsonpath", "expr": "$.data.product", "operator": "eq", "expected": "{{created_product}}"},
+            ],
+        )
+        c4 = ApiCase(
+            project_id=project.id,
+            name="4-多角色数据驱动登录验证",
+            method="POST",
+            path="/api/v1/demo/login",
+            body={"username": "{{login_user}}"},
+            dataset=[
+                {"_case_label": "运营管理员", "login_user": "ops_admin"},
+                {"_case_label": "政企租户", "login_user": "gov_tenant"},
+            ],
+            assertions=[
+                {"type": "status_code", "operator": "eq", "expected": 200},
+                {"type": "jsonpath", "expr": "$.data.user", "operator": "eq", "expected": "{{login_user}}"},
+            ],
+        )
+        db.add_all([c1, c2, c3, c4])
+        await db.flush()
+        case_ids = [c1.id, c2.id, c3.id, c4.id]
+    else:
+        case_ids = [c.id for c in existing_cases]
+
+    suite = (await db.execute(select(TestSuite).where(TestSuite.project_id == project.id))).scalar_one_or_none()
+    if not suite:
+        suite = TestSuite(
+            project_id=project.id,
+            name="云管核心业务全链路冒烟套件",
+            description="串联鉴权、动态参数下单、回查校验与数据驱动多角色验证",
+            variables={},
+        )
+        for idx, cid in enumerate(case_ids):
+            suite.suite_cases.append(SuiteCase(case_id=cid, sort_order=idx))
+        db.add(suite)
+        await db.flush()
+
+    has_ui = (await db.execute(select(UiCase).where(UiCase.project_id == project.id))).scalar_one_or_none()
+    if not has_ui:
+        db.add(
+            UiCase(
+                project_id=project.id,
+                name="云管门户登录与欢迎语 UI 巡检",
+                start_url=base_url,
+                headless=True,
+                steps=[
+                    {"action": "goto", "selector": "", "value": "/api/v1/demo/ui-page"},
+                    {"action": "assert_title", "selector": "", "value": "UI 演示靶场"},
+                    {"action": "fill", "selector": "#username", "value": "sdet_lead"},
+                    {"action": "fill", "selector": "#password", "value": "Pass@2026"},
+                    {"action": "click", "selector": "#login-btn", "value": ""},
+                    {"action": "assert_text", "selector": "#result-msg", "value": "登录成功：欢迎 sdet_lead"},
+                    {"action": "screenshot", "selector": "", "value": ""},
+                ],
+            )
+        )
+
+    has_perf = (await db.execute(select(PerfTask).where(PerfTask.project_id == project.id))).scalar_one_or_none()
+    if not has_perf:
+        db.add(
+            PerfTask(
+                project_id=project.id,
+                name="核心健康检查接口 15并发压测基线",
+                method="GET",
+                target_url=f"{base_url}/health",
+                users=15,
+                duration_seconds=4,
+                spawn_rate=15,
+            )
+        )
+
+    await db.commit()
+
+    # Run initial smoke suite once (direct in-process if targeting same process or via runner)
+    report = await execute_suite_or_cases(
+        db=db,
+        project_id=project.id,
+        env_id=env.id,
+        suite_id=suite.id,
+        trigger_type="manual",
+    )
+    return ok(
+        {
+            "project_id": project.id,
+            "project_name": project.name,
+            "env_id": env.id,
+            "suite_id": suite.id,
+            "report_id": report.id,
+            "report_status": report.status,
+        },
+        message="demo workspace seeded",
+    )

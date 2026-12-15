@@ -9,12 +9,25 @@
 
 ---
 
+## 界面实机预览
+
+### 1. 暗黑模式工作台看板（一键导入演示工程 + ECharts 双图自适应）
+![暗黑模式工作台看板](./docs/images/dashboard-dark.png)
+
+### 2. 亮色模式 · 接口可视化断言/提取器与数据驱动编排
+![接口可视化断言与数据驱动编排](./docs/images/api-visual-builder.png)
+
+### 3. Playwright UI 自动化 · 关键字步骤明细与鉴权内联截图
+![Playwright UI 自动化执行报告与截图](./docs/images/ui-playwright-report.png)
+
+---
+
 ## 核心特性
 
 | 模块 | 已实现能力 |
 | :--- | :--- |
-| **工作台质量看板** | 支持「当前项目 / 全部项目」视图一键切换、5 卡等宽 KPI 指标、ECharts 暗黑模式自适应双图（通过率趋势 + 执行耗时） |
-| **接口自动化测试** | Pytest + httpx 执行引擎、`{{var}}` 模板变量、JSONPath/Header/正则提取、可视化断言表单、**Swagger/OpenAPI 一键导入**、三层作用域隔离的个人调试变量池、用例克隆 |
+| **工作台质量看板** | 支持「当前项目 / 全部项目」视图一键切换、**一键导入全链路演示工程**、5 卡等宽 KPI 指标、ECharts 暗黑模式自适应双图 |
+| **接口自动化测试** | Pytest + httpx 执行引擎、`{{var}}` 模板变量与 **`{{$uuid}}` / `{{$timestamp}}` / `{{$random_int}}` 动态内置函数**、**单用例多组参数化数据驱动 (`dataset`)**、JSONPath/Header/正则提取、可视化断言表单、**Swagger/OpenAPI 一键导入**、三层作用域隔离的个人调试变量池 |
 | **UI 自动化测试** | Playwright 关键字步骤编排（9 种动作）、自动复用系统浏览器或 Linux 无头 Chromium、**失败自动全页截图**与鉴权预览、内置 HTML 演示靶场 |
 | **性能压测中心** | 异步高并发压测引擎（1~200 并发）、RPS / Avg / P50 / P95 / P99 / 错误率实时采集、ECharts 双轴曲线、**一键导出标准 Locust 脚本** |
 | **定时巡检与告警** | APScheduler 5 位 Cron 调度、启停控制、失败自动重跑（0~3 次）、钉钉 / 企业微信 / 飞书 / 自定义 Webhook 告警与连通性测试 |
@@ -110,4 +123,5 @@ QA-xx-Platform/
 - [产品定制文档 (PRD v1.0)](./docs/01-product-design.md)
 - [分阶段研发路线图 (Phase 0 ~ Phase 5 全部完成)](./docs/02-roadmap.md)
 - [系统架构、数据库 ER 模型与三层变量隔离设计](./docs/03-architecture-and-db.md)
+- [架构设计复盘与测试开发面试指南](./docs/04-interview-guide.md)
 - [Docker 与 CI/CD 部署说明](./deploy/README.md)

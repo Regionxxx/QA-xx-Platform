@@ -27,6 +27,9 @@ export const useAppStore = defineStore('app', {
     isLoggedIn: (state) => Boolean(state.token),
     isDark: (state) => state.theme === 'dark',
     isAdmin: (state) => state.user?.role === 'admin',
+    canManageOps: (state) => ['admin', 'sdet'].includes(state.user?.role || ''),
+    canWriteAsset: (state) => ['admin', 'sdet', 'tester'].includes(state.user?.role || ''),
+    isViewer: (state) => state.user?.role === 'viewer',
     roleLabel: (state) => {
       const map: Record<string, string> = {
         admin: '测试经理',

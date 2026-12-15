@@ -7,8 +7,10 @@
       </div>
       <div style="display: flex; gap: 8px">
         <el-input v-model="keyword" placeholder="搜索用例名" clearable style="width: 190px" @change="loadData" />
-        <el-button :disabled="!store.currentProjectId" @click="openImportDialog">导入 OpenAPI</el-button>
-        <el-button type="primary" :disabled="!store.currentProjectId" @click="openDialog()">新建用例</el-button>
+        <template v-if="store.canWriteAsset">
+          <el-button :disabled="!store.currentProjectId" @click="openImportDialog">导入 OpenAPI</el-button>
+          <el-button type="primary" :disabled="!store.currentProjectId" @click="openDialog()">新建用例</el-button>
+        </template>
       </div>
     </div>
 
@@ -30,7 +32,7 @@
             <el-tag size="small" type="success">断言 {{ row.assertions?.length || 0 }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="260">
+        <el-table-column v-if="store.canWriteAsset" label="操作" width="260">
           <template #default="{ row }">
             <el-button link type="success" @click="openDebug(row)">在线调试</el-button>
             <el-button link type="primary" @click="openDialog(row)">编辑</el-button>
@@ -58,7 +60,7 @@
             </el-form-item>
           </el-col>
         </el-row>
-        <el-form-item label="请求路径（支持 {{var}} 模板变量）">
+        <el-form-item label="请求路径（支持 {{var}} 及内置动态函数 {{$uuid}} / {{$timestamp}} / {{$random_int}}）">
           <el-input v-model="form.path" placeholder="/api/v1/demo/login" />
         </el-form-item>
 
@@ -143,6 +145,18 @@
               />
               <el-button type="danger" link @click="form.assertions.splice(idx, 1)">删除</el-button>
             </div>
+          </el-tab-pane>
+
+          <el-tab-pane label="数据驱动 (Dataset)" name="dataset">
+            <div style="font-size: 12px; color: var(--qa-muted); margin-bottom: 8px">
+              填入 JSON 数组即可将单条用例展开为多组参数化用例运行（支持 <code>_case_label</code> 指定步骤子标题）：
+            </div>
+            <el-input
+              v-model="form.datasetText"
+              type="textarea"
+              :rows="6"
+              placeholder='[{"_case_label": "正常账号", "demo_user": "alice"}, {"_case_label": "租户账号", "demo_user": "bob"}]'
+            />
           </el-tab-pane>
         </el-tabs>
       </el-form>
@@ -330,6 +344,7 @@ const form = reactive({
   headersText: '{}',
   paramsText: '{}',
   bodyText: '',
+  datasetText: '[]',
   extractors: [] as ExtractorRow[],
   assertions: [] as AssertionRow[],
 })
@@ -440,6 +455,7 @@ function openDialog(row?: any) {
   form.headersText = JSON.stringify(row ? row.headers : {}, null, 2)
   form.paramsText = JSON.stringify(row ? row.params : {}, null, 2)
   form.bodyText = row && row.body !== null ? JSON.stringify(row.body, null, 2) : ''
+  form.datasetText = JSON.stringify(row?.dataset || [], null, 2)
   form.extractors = (row?.extractors || []).map((e: any) => ({
     name: e.name || '',
     source: e.source || 'json',
@@ -460,12 +476,15 @@ async function handleSave() {
   let headers: any
   let params: any
   let body: any = null
+  let dataset: any[] = []
   try {
     headers = JSON.parse(form.headersText || '{}')
     params = JSON.parse(form.paramsText || '{}')
     body = form.bodyText.trim() ? JSON.parse(form.bodyText) : null
+    dataset = form.datasetText.trim() ? JSON.parse(form.datasetText) : []
+    if (!Array.isArray(dataset)) throw new Error('dataset must be array')
   } catch {
-    ElMessage.error('Headers / Params / Body 必须是合法的 JSON 格式')
+    ElMessage.error('Headers / Params / Body / Dataset 必须是合法的 JSON 格式（Dataset 需为数组）')
     return
   }
 
@@ -487,6 +506,7 @@ async function handleSave() {
     headers,
     params,
     body,
+    dataset,
     extractors,
     assertions,
   }
@@ -510,6 +530,7 @@ async function handleClone(row: any) {
     headers: row.headers || {},
     params: row.params || {},
     body: row.body,
+    dataset: row.dataset || [],
     extractors: row.extractors || [],
     assertions: row.assertions || [],
     description: row.description || '',

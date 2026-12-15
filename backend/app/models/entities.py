@@ -60,6 +60,7 @@ class ApiCase(Base):
     body: Mapped[Optional[Any]] = mapped_column(JSON, nullable=True)
     extractors: Mapped[List[Dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
     assertions: Mapped[List[Dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
+    dataset: Mapped[List[Dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
     description: Mapped[str] = mapped_column(Text, default="", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
