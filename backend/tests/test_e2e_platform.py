@@ -293,6 +293,10 @@ def test_full_platform_e2e_flow(client: TestClient, sut_base_url: str):
     assert dash2["active_schedule_count"] == 1
     assert len(dash2["trend"]) >= 2
 
+    dash_p2 = client.get(f"/api/v1/dashboard/summary?project_id={p2_id}", headers=auth_headers).json()["data"]
+    assert dash_p2["case_count"] == 4
+    assert dash_p2["report_count"] == 0
+
     # 10. Test Phase 4 Performance Load Test + Locustfile Export
     perf_task = client.post(
         f"/api/v1/projects/{project_id}/perf-tasks",

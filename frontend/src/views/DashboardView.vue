@@ -2,14 +2,23 @@
   <div>
     <div class="page-header">
       <div>
-        <h2 class="page-title">工作台概览</h2>
-        <p class="page-subtitle">实时掌握平台测试资产规模、活跃定时巡检与近期回归质量趋势</p>
+        <div style="display: flex; align-items: center; gap: 10px">
+          <h2 class="page-title">工作台概览</h2>
+          <el-tag size="small" :type="scopeMode === 'project' ? 'primary' : 'info'" effect="plain">
+            {{ scopeMode === 'project' ? `当前项目：${currentProjectName}` : '全部项目汇总' }}
+          </el-tag>
+        </div>
+        <p class="page-subtitle">实时掌握测试资产规模、活跃定时巡检与近期回归质量趋势</p>
       </div>
-      <div style="display: flex; gap: 8px; flex-wrap: wrap">
+      <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap">
+        <el-radio-group v-model="scopeMode" size="default">
+          <el-radio-button value="project" :disabled="!store.currentProjectId">当前项目</el-radio-button>
+          <el-radio-button value="all">全部项目</el-radio-button>
+        </el-radio-group>
         <el-button plain @click="router.push('/api-cases')">+ 接口用例</el-button>
         <el-button plain @click="router.push('/ui-cases')">+ UI 自动化</el-button>
         <el-button plain @click="router.push('/perf')">+ 性能压测</el-button>
-        <el-button type="primary" @click="loadSummary" :loading="loading">刷新数据</el-button>
+        <el-button type="primary" @click="loadSummary" :loading="loading">刷新</el-button>
       </div>
     </div>
 
@@ -17,10 +26,12 @@
       <el-col :xs="12" :sm="8" :md="4">
         <el-card shadow="never" class="stat-card">
           <div class="stat-top">
-            <span class="stat-label">项目总数</span>
+            <span class="stat-label">{{ scopeMode === 'project' ? 'UI / 压测资产' : '项目总数' }}</span>
             <span class="kpi-dot" style="background: #6366f1" />
           </div>
-          <div class="stat-value">{{ summary.project_count }}</div>
+          <div class="stat-value">
+            {{ scopeMode === 'project' ? `${summary.ui_case_count} / ${summary.perf_task_count}` : summary.project_count }}
+          </div>
         </el-card>
       </el-col>
       <el-col :xs="12" :sm="8" :md="5">
@@ -121,7 +132,7 @@
 </template>
 
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import * as echarts from 'echarts'
 import { api } from '@/api/client'
@@ -130,14 +141,22 @@ import { useAppStore } from '@/stores/app'
 const router = useRouter()
 const store = useAppStore()
 const loading = ref(false)
+const scopeMode = ref<'project' | 'all'>(store.currentProjectId ? 'project' : 'all')
 const passRateChartRef = ref<HTMLElement | null>(null)
 const durationChartRef = ref<HTMLElement | null>(null)
 let passChart: echarts.ECharts | null = null
 let durChart: echarts.ECharts | null = null
 
+const currentProjectName = computed(() => {
+  const p = store.projects.find((item) => item.id === store.currentProjectId)
+  return p ? p.name : '未选择'
+})
+
 const summary = reactive({
   project_count: 0,
   case_count: 0,
+  ui_case_count: 0,
+  perf_task_count: 0,
   suite_count: 0,
   report_count: 0,
   active_schedule_count: 0,
@@ -230,7 +249,8 @@ function handleResize() {
 async function loadSummary() {
   loading.value = true
   try {
-    const res = await api.dashboardSummary()
+    const pid = scopeMode.value === 'project' ? store.currentProjectId : null
+    const res = await api.dashboardSummary(pid)
     Object.assign(summary, res.data)
     await nextTick()
     renderCharts()
@@ -238,6 +258,16 @@ async function loadSummary() {
     loading.value = false
   }
 }
+
+watch(
+  () => [store.currentProjectId, scopeMode.value],
+  ([newPid]) => {
+    if (!newPid && scopeMode.value === 'project') {
+      scopeMode.value = 'all'
+    }
+    loadSummary()
+  },
+)
 
 watch(
   () => store.isDark,

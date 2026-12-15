@@ -45,7 +45,10 @@ export const api = {
   me: () => http.get<any, ApiResponse>('/auth/me'),
 
   // Dashboard
-  dashboardSummary: () => http.get<any, ApiResponse>('/dashboard/summary'),
+  dashboardSummary: (projectId?: number | null) =>
+    http.get<any, ApiResponse>('/dashboard/summary', {
+      params: projectId ? { project_id: projectId } : {},
+    }),
 
   // Projects
   listProjects: () => http.get<any, ApiResponse>('/projects'),
