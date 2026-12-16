@@ -1,6 +1,6 @@
 # QA-xx-Platform 系统架构与数据库设计 (v2.0)
 
-> 对应文档：[产品定制文档 (PRD v2.0)](./01-product-design.md)  
+> 对应文档：[产品定制文档 (PRD v2.0)](./01-product-design.md)、[v1.0 → v2.0 升级说明](./06-v1-to-v2-upgrade.md)  
 > 设计目标：前后端分离 + 独立测试执行引擎解耦，支持本地 SQLite 零配置启动与生产 MySQL/Redis 平滑切换；v2.0 在此基础上增加图书馆式质量资产台账、SQL 落库校验与失败闭环。
 
 ---

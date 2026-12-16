@@ -46,7 +46,7 @@
 - **身份与权限（RBAC）**：`admin / sdet / tester / viewer` 四角色，后端 `require_roles` 统一 `403` 拦截 + 前端按钮显隐与 `/users` 路由守卫对齐；公开注册强制锁定低权限角色，通过 `QA_INIT_ADMIN_USERNAME/PASSWORD` 环境变量在空库首次启动时安全预置管理员。
 - **数据完整性**：SQLite 连接层显式开启 `PRAGMA foreign_keys=ON` 与 `WAL` 模式；套件绑定、执行与定时任务严格校验 `project_id` 归属，杜绝跨项目越权引用。
 - **敏感信息与出站安全**：测试报告快照自动将 `Authorization / Cookie / X-Api-Key` 脱敏为 `******`；UI 截图接口强制校验 JWT；出站请求接入 `url_guard.py` 校验协议与私网/元数据 IP。
-- **Windows 开发 $\to$ Linux 交付一致性**：全代码使用 `pathlib.Path` + Playwright 浏览器通道自动降级 + `.gitattributes` 统一 `LF` 换行符 + GitHub Actions `ubuntu-latest` 自动跑通 10 项单元/E2E/安全回归测试 + Docker Compose 健康检查一键编排。
+- **Windows 开发 $\to$ Linux 交付一致性**：全代码使用 `pathlib.Path` + Playwright 浏览器通道自动降级 + `.gitattributes` 统一 `LF` 换行符 + GitHub Actions `ubuntu-latest` 自动跑通 14 项单元/E2E/安全/界面回归测试 + Docker Compose 健康检查一键编排。
 
 ---
 

@@ -2,7 +2,7 @@
 
 > 一站式**全链路质量效能平台** v2.0：以业务模块为索书号的“图书馆式”质量资产中心，覆盖接口 / UI / 性能自动化、SQL 落库与请求前后变化校验、AI 草稿审批、失败研判—缺陷—复测闭环、定时巡检与 CI/CD 质量门禁。基于 **FastAPI + Vue 3 + Pytest** 构建，支持 **Docker 一键部署** 与本地零外部依赖启动。
 >
-> v2.0 能力、升级说明与已知边界见 [CHANGELOG.md](./CHANGELOG.md)。
+> v2.0 能力、升级说明与已知边界见 [CHANGELOG.md](./CHANGELOG.md) 与 [v1.0 → v2.0 升级说明](./docs/06-v1-to-v2-upgrade.md)。
 
 [![Linux CI](https://github.com/Regionxxx/QA-xx-Platform/actions/workflows/ci.yml/badge.svg)](https://github.com/Regionxxx/QA-xx-Platform/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/Python-3.8%2B%20%7C%203.11-blue)
@@ -44,7 +44,7 @@
 | **图书馆式资产编目与检索** | 业务模块树（BILL / ECS / IAM / MKT / OPS 等索书号）+ 责任开发绑定、**Ctrl + K 全局检索台**、A-Z 索书号书架、用例/接口/缺陷多维有序列表、统一编号（TC / DRAFT / API / BUG）与一键规范编号 |
 | **测试用例库与 AI 草稿审批** | 模块树 + 用例详情档案（前置/数据/步骤/预期/SQL/实际结果）、AI 需求生成草稿（离线引擎默认，可选 DeepSeek/OpenAI 兼容）、DRAFT 待审批箱、审批后自动换发正式编号、单条/批量自动化执行回填 |
 | **模块化接口调试与数据驱动** | 按模块定位异常接口、分组接口、JSONPath/正则/Header 提取、多组数据集与 CSV 导入、逐组执行汇总、结果回写关联用例、失败进待研判池 |
-| **SQL 落库与前后变化校验** | 被测数据库连接池配置、只读 SQL 探针（Read-Only Guard）、Post-SQL 字段核对、Pre/Post Delta 变化对比、行数核对、{{var}} 变量渲染、Before/After 快照与 SQL 执行日志 |
+| **SQL 落库与前后变化校验** | 被测数据库连接池配置、服务端强制只读 SQL 探针、Post-SQL 字段核对、Pre/Post Delta 变化对比、行数核对、{{var}} 变量渲染、Before/After 快照与 SQL 执行日志 |
 | **失败研判与缺陷闭环** | 冻结请求/响应/断言/SQL 证据包、待研判池（转 Bug / 忽略误报）、缺陷状态机与模块责任开发路由、一键自动化复测（通过关闭 / 失败重开）、通知 Payload 预留 |
 | **严格用例导入适配** | 支持 .csv（UTF-8/BOM/GBK）/ .json 对象数组 / .md 表格；模板下载、2MB 上限、格式拦截、逐行错误预览、自动建模块树与关联接口 |
 | **工作台质量看板** | 支持「当前项目 / 全部项目」视图一键切换、**一键导入全链路演示工程**、5 项 KPI 概览指标、ECharts 暗黑模式自适应双图 |
@@ -74,6 +74,21 @@
 - 模块级巡检当前提供规则配置与手动联动；服务端真正按 cron 调度、通知重试与外部缺陷平台真实对接仍需接入既有调度/Webhook 基础设施。
 - 真实大模型模式由用户在本机浏览器中填写 API Key；默认离线引擎可独立使用，生产建议改为后端代理。
 - v2 工作区采用项目级快照持久化，多人并发编辑的冲突合并尚未纳入 v2.0。
+
+---
+
+## v1.0 → v2.0 升级速览
+
+| 方向 | v1.0 | v2.0 |
+| :--- | :--- | :--- |
+| 资产组织 | 项目 / 功能页 + 列表筛选 | 模块索书号树 + A-Z 书架 + Ctrl + K 全局检索 |
+| 测试资产 | 接口 / UI / 性能任务台账 | 新增功能测试用例库、AI 草稿审批、统一 TC / DRAFT / API / BUG 编号 |
+| 验证深度 | HTTP 响应断言 | 响应 + SQL 落库字段 + Pre/Post Delta 双证据 |
+| 失败闭环 | 报告与日志 | 证据包 → 待研判 → 缺陷 → 一键复测 |
+| 数据与安全 | 关系型业务表；RBAC / SSRF / 脱敏 | 新增项目级工作区快照与演示业务表；SQL 服务端强制只读 |
+| 兼容与迁移 | — | v1 API、数据表、页面与执行引擎全部保留，增量升级 |
+
+完整对照、页面/API 变化、迁移步骤与验收清单见 [v1.0 → v2.0 升级说明](./docs/06-v1-to-v2-upgrade.md)。
 
 ---
 
@@ -153,13 +168,16 @@ QA-xx-Platform/
 ├── engine/                   # 独立执行引擎（api_runner / ui_runner / perf_runner）
 ├── frontend/                 # Vue 3 + TypeScript + Element Plus 前端应用
 ├── deploy/                   # Dockerfiles、Nginx 与 Docker Compose 编排
-├── docs/                     # 产品定制文档 (PRD)、架构设计与路线图
+├── docs/                     # PRD、架构、路线图、升级说明、面试指南与文档索引
+├── CHANGELOG.md              # v2.0 版本变更日志
 ├── .env.example              # 生产环境变量配置模板
 └── README.md
 ```
 
 ## 文档导航
 
+- [文档总索引](./docs/README.md)
+- [v1.0 → v2.0 升级说明](./docs/06-v1-to-v2-upgrade.md)
 - [产品定制文档 (PRD v2.0)](./docs/01-product-design.md)
 - [分阶段研发路线图 (Phase 0 ~ Phase 6)](./docs/02-roadmap.md)
 - [系统架构、数据库 ER 模型与三层变量隔离设计 (v2.0)](./docs/03-architecture-and-db.md)

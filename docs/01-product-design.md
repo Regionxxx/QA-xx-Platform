@@ -84,7 +84,7 @@
 
 ## 5. v2.0 增量需求：图书馆式质量资产中心
 
-> 第 1~4 节保留 v1.0 的既定需求；本章描述 v2.0 增量。v2.0 的持久化、接口与当前边界见 docs/03-architecture-and-db.md 第 6 节与 CHANGELOG.md。
+> 第 1~4 节保留 v1.0 的既定需求；本章描述 v2.0 增量。v2.0 的持久化、接口与当前边界见 docs/03-architecture-and-db.md 第 6 节与 CHANGELOG.md；完整的 v1→v2 对照与迁移说明见 [v1.0 → v2.0 升级说明](./06-v1-to-v2-upgrade.md)。
 
 ### 5.1 目标与核心闭环
 
