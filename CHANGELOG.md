@@ -55,6 +55,11 @@ v2.0 把 QA-xx-Platform 从“接口 / UI / 性能工具的集合”升级为**�
 - v2.0 新增资产默认按项目隔离，读取/保存接口沿用现有 RBAC（admin / sdet / tester / viewer）与 JWT 鉴权。
 - README 与文档导航更新至 v2.0，补充新截图与使用入口。
 
+### Security
+
+- SQL 探针服务端强制只读：客户端 read_only_guard=false 无法关闭保护；剥离字符串、标识符与注释后校验，只允许单条 SELECT / WITH，并拦截 WITH 数据修改 CTE、REPLACE INTO、多语句与注释伪装的写语句（新增回归测试）。
+- 前端数据库连接池的只读锁改为“服务端强制只读”展示，保存连接时固定只读；SQL 探针请求不再传递可关闭参数。
+
 ### Upgrade and migration notes
 
 - v2.0 采用**增量新增**：新增 WorkspaceCatalog 表及内置演示业务表；v1 已有项目、环境、用例、套件、报告等表结构与数据不被破坏。
