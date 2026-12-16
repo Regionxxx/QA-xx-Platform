@@ -24,11 +24,13 @@ MAX_IMPORT_BYTES = 2 * 1024 * 1024  # 2 MB
 VALID_PRIORITIES = {"P0", "P1", "P2", "P3"}
 VALID_HTTP_METHODS = {"", "GET", "POST", "PUT", "DELETE", "PATCH"}
 
-_FORBIDDEN_SQL_PATTERN = re.compile(
-    r"^\s*(DELETE|DROP|TRUNCATE|UPDATE|INSERT|ALTER|REPLACE|ATTACH|DETACH|PRAGMA|GRANT|REVOKE)\b",
-    re.IGNORECASE,
-)
-_MULTI_STMT_PATTERN = re.compile(r";\s*\S+")
+_ALLOWED_LEADING_SQL_KEYWORDS = {"SELECT", "WITH"}
+_FORBIDDEN_SQL_KEYWORDS = {
+    "ALTER", "ANALYZE", "ATTACH", "CALL", "CREATE", "DELETE", "DETACH", "DROP",
+    "EXEC", "EXECUTE", "GRANT", "INSERT", "INTO", "LOAD_EXTENSION", "PRAGMA",
+    "READFILE", "REINDEX", "REVOKE", "TRUNCATE", "UPDATE", "VACUUM", "WRITEFILE",
+}
+_SQL_WORD_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_$]*")
 
 
 class WorkspaceSaveRequest(BaseModel):
@@ -38,7 +40,10 @@ class WorkspaceSaveRequest(BaseModel):
 class SqlProbeRequest(BaseModel):
     sql: str = Field(..., min_length=1, max_length=2000)
     variables: Dict[str, Any] = Field(default_factory=dict)
-    read_only_guard: bool = True
+    read_only_guard: bool = Field(
+        default=True,
+        description="兼容字段；服务端始终强制只读，不能通过该字段关闭只读保护",
+    )
     dsn: Optional[str] = None
 
 
@@ -91,21 +96,99 @@ async def save_v2_workspace(
     return ok({"project_id": project_id, "updated_at": row.updated_at.isoformat()}, message="saved")
 
 
-def _validate_readonly_sql(sql_str: str, read_only_guard: bool) -> str:
+def _strip_sql_literals_and_comments(sql_str: str) -> str:
+    """Remove SQL comments and quoted literals/identifiers before keyword checks.
+
+    The built-in demo workspace uses SQLite semantics: single-quoted strings,
+    double-quoted identifiers/strings, backtick identifiers, bracket identifiers,
+    and -- / /* */ comments are skipped before keyword scanning.
+    """
+    out: List[str] = []
+    i = 0
+    length = len(sql_str)
+    while i < length:
+        ch = sql_str[i]
+        if ch in ("'", '"', "`"):
+            quote = ch
+            i += 1
+            while i < length:
+                if sql_str[i] == quote:
+                    if i + 1 < length and sql_str[i + 1] == quote:
+                        i += 2
+                        continue
+                    i += 1
+                    break
+                i += 1
+            out.append(" ")
+            continue
+        if ch == "[":
+            end = sql_str.find("]", i + 1)
+            i = length if end == -1 else end + 1
+            out.append(" ")
+            continue
+        if ch == "-" and i + 1 < length and sql_str[i + 1] == "-":
+            end = sql_str.find("\n", i + 2)
+            i = length if end == -1 else end + 1
+            out.append(" ")
+            continue
+        if ch == "/" and i + 1 < length and sql_str[i + 1] == "*":
+            end = sql_str.find("*/", i + 2)
+            i = length if end == -1 else end + 2
+            out.append(" ")
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def _validate_readonly_sql(sql_str: str) -> str:
+    """Server-side read-only guard: one SELECT/WITH statement, no DML/DDL anywhere.
+
+    The former client-supplied `read_only_guard` flag is intentionally ignored: a
+    caller must not be able to switch off the protection. Keyword scanning happens
+    after stripping string literals and comments so hidden DML in WITH ... DELETE
+    and comment-obfuscated statements are rejected while string values and
+    identifiers containing SQL words are not falsely rejected.
+    """
     cleaned = sql_str.strip()
     if not cleaned:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="SQL 语句不能为空")
-    if _MULTI_STMT_PATTERN.search(cleaned):
+
+    sanitized = _strip_sql_literals_and_comments(cleaned)
+    statements = [segment.strip() for segment in sanitized.split(";") if segment.strip()]
+    if not statements:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="SQL 语句不能为空")
+    if len(statements) != 1:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="安全拦截：单次落库探针仅允许执行单条 SQL 查询语句，禁止多语句拼接",
         )
-    if read_only_guard:
-        if _FORBIDDEN_SQL_PATTERN.match(cleaned) or not re.match(r"^\s*(SELECT|WITH)\b", cleaned, re.IGNORECASE):
+
+    body = statements[0]
+    words = list(_SQL_WORD_RE.finditer(body))
+    if not words or words[0].group(0).upper() not in _ALLOWED_LEADING_SQL_KEYWORDS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="安全拦截：只读保护仅允许执行 SELECT / WITH 查询语句",
+        )
+
+    for match in words:
+        token = match.group(0).upper()
+        if token in _FORBIDDEN_SQL_KEYWORDS:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="安全拦截：只读保护锁 (Read-Only Guard) 已开启，仅允许执行 SELECT / WITH 查询语句！",
+                detail=f"安全拦截：只读保护禁止执行 {token} 等写/管理语句",
             )
+        if token == "REPLACE":
+            pos = match.end()
+            while pos < len(body) and body[pos].isspace():
+                pos += 1
+            if pos >= len(body) or body[pos] != "(":
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="安全拦截：只读保护禁止执行 REPLACE 写入语句",
+                )
+
     return cleaned
 
 
@@ -117,7 +200,7 @@ async def execute_sql_probe(
 ):
     """Execute a real read-only SQL persistence query against the target/demo database."""
     rendered_sql = str(render_template(req.sql, req.variables or {}))
-    safe_sql = _validate_readonly_sql(rendered_sql, req.read_only_guard)
+    safe_sql = _validate_readonly_sql(rendered_sql)
 
     try:
         result = await db.execute(text(safe_sql))

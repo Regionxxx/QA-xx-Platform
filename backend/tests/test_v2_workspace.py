@@ -155,6 +155,61 @@ def test_v2_sql_probe_live_delta_and_readonly_guard(v2_client: TestClient):
     assert multi_res.status_code == 400
 
 
+def test_v2_sql_probe_readonly_guard_cannot_be_disabled_or_bypassed(v2_client: TestClient):
+    tok = _register_and_login(v2_client, "v2_sql_guard_coverage")
+    headers = {"Authorization": f"Bearer {tok}"}
+
+    blocked = [
+        # The legacy client toggle must not be able to switch off read-only mode.
+        ("DELETE FROM t_cloud_orders WHERE quantity < 0", False),
+        ("UPDATE t_tenant_quota SET vcpu_used = 0 WHERE tenant_id = 'gov_tenant'", False),
+        # Data-modifying CTE: starts with WITH but contains DELETE.
+        ("WITH doomed AS (SELECT 1) DELETE FROM t_cloud_orders WHERE quantity < 0", True),
+        # INSERT/REPLACE-style writes hidden after WITH must also be blocked.
+        (
+            "WITH doomed AS (SELECT 1) INSERT INTO t_cloud_orders "
+            "(order_id, tenant_id, product, quantity, status) "
+            "VALUES ('ORD-HACK', 'gov_tenant', 'x', 1, 'CREATED')",
+            False,
+        ),
+        ("WITH doomed AS (SELECT 1) REPLACE INTO t_cloud_orders "
+         "(order_id, tenant_id, product, quantity, status) "
+         "VALUES ('ORD-HACK', 'gov_tenant', 'x', 1, 'CREATED')", True),
+        ("SELECT 1; DELETE FROM t_cloud_orders", False),
+        ("SELECT load_extension('x')", True),
+        ("/* comment */ DELETE FROM t_cloud_orders", True),
+    ]
+    for sql, guard_flag in blocked:
+        res = v2_client.post(
+            "/api/v1/v2/sql-probe",
+            headers=headers,
+            json={"sql": sql, "read_only_guard": guard_flag},
+        )
+        assert res.status_code == 400, res.text
+        assert "安全拦截" in res.json()["detail"], res.text
+
+    allowed = [
+        "SELECT replace('abc', 'a', 'x') AS replaced",
+        "SELECT 'a; DELETE FROM t_cloud_orders' AS sample",
+        "-- comment mentioning DELETE\nSELECT 1 AS one",
+        "WITH ok AS (SELECT 5 AS value) SELECT value FROM ok",
+    ]
+    for sql in allowed:
+        res = v2_client.post(
+            "/api/v1/v2/sql-probe",
+            headers=headers,
+            json={"sql": sql, "read_only_guard": False},
+        )
+        assert res.status_code == 200, res.text
+    # REPLACE() as a string function is allowed, while REPLACE INTO is blocked.
+    replace_res = v2_client.post(
+        "/api/v1/v2/sql-probe",
+        headers=headers,
+        json={"sql": "SELECT replace('abc', 'a', 'x') AS replaced", "read_only_guard": False},
+    )
+    assert replace_res.json()["data"]["rows"][0]["replaced"] == "xbc"
+
+
 def test_v2_strict_case_file_import_validator(v2_client: TestClient):
     tok = _register_and_login(v2_client, "v2_import_tester")
     headers = {"Authorization": f"Bearer {tok}"}
