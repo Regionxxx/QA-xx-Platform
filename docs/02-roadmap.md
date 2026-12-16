@@ -35,3 +35,21 @@
 - [x] 开放 CI/CD 质量门禁接口 (`POST /api/v1/ci/gate`)，低于阈值自动返回 `HTTP 422` 阻断发布
 - [x] 跨平台换行符规范 (`.gitattributes`) 与 GitHub Actions Ubuntu Linux 自动 CI 流水线 (`.github/workflows/ci.yml`)
 - [x] Linux 生产级 Dockerfiles + Nginx 反向代理 + Docker Compose 一键部署 (`deploy/`)
+
+---
+
+## Phase 6：v2.0 图书馆式质量资产平台（本地已完成，待发布审批）
+
+- [x] 业务模块树（责任开发绑定）、A-Z 索书号书架、Ctrl+K 全局检索、统一编号与一键规范编号
+- [x] 测试用例库、AI 需求草稿审批、模块化接口调试、CSV 数据集与逐组执行回写
+- [x] 被测数据库连接池配置、服务端强制只读 SQL 探针、Post-SQL 字段核对与 Pre/Post Delta 变化对比
+- [x] 内置演示业务表 t_cloud_orders / t_tenant_quota / t_iam_audit_log、失败证据包、待研判池、缺陷跟踪与一键复测
+- [x] 严格用例文件导入适配（.csv/.json/.md）、模板下载与逐行错误预检；五大模块实战范例与 SQL 校验示例
+- [x] 后端 v2 工作区持久化、v2 自动化测试、v2.0 文档（PRD / 架构 / 面试指南 / README / CHANGELOG）
+- [ ] GitHub 远端发布（等待反重力与用户审批后执行）
+
+## 后续规划（v2.x）
+
+- 外部数据库真实连接器（MySQL / PostgreSQL / DM8）、只读账号与连接级保护
+- 模块级巡检服务端定时调度、真实通知投递、通知重试与外部缺陷平台对接
+- AI Key 后端托管、工作区并发冲突合并、审计日志与移动端/窄屏体验适配

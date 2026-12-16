@@ -47,7 +47,7 @@
 | **SQL 落库与前后变化校验** | 被测数据库连接池配置、只读 SQL 探针（Read-Only Guard）、Post-SQL 字段核对、Pre/Post Delta 变化对比、行数核对、{{var}} 变量渲染、Before/After 快照与 SQL 执行日志 |
 | **失败研判与缺陷闭环** | 冻结请求/响应/断言/SQL 证据包、待研判池（转 Bug / 忽略误报）、缺陷状态机与模块责任开发路由、一键自动化复测（通过关闭 / 失败重开）、通知 Payload 预留 |
 | **严格用例导入适配** | 支持 .csv（UTF-8/BOM/GBK）/ .json 对象数组 / .md 表格；模板下载、2MB 上限、格式拦截、逐行错误预览、自动建模块树与关联接口 |
-| **工作台质量看板** | 支持「当前项目 / 全部项目」视图一键切换、**一键导入全链路演示工程**、5 卡等宽 KPI 指标、ECharts 暗黑模式自适应双图 |
+| **工作台质量看板** | 支持「当前项目 / 全部项目」视图一键切换、**一键导入全链路演示工程**、5 项 KPI 概览指标、ECharts 暗黑模式自适应双图 |
 | **接口自动化测试** | Pytest + httpx 执行引擎、`{{var}}` 模板变量与 **`{{$uuid}}` / `{{$timestamp}}` / `{{$random_int}}` 动态内置函数**、**单用例多组参数化数据驱动 (`dataset`)**、JSONPath/Header/正则提取、可视化断言表单、**Swagger/OpenAPI 一键导入**、三层作用域隔离的个人调试变量池 |
 | **UI 自动化测试** | Playwright 关键字步骤编排（9 种动作）、自动复用系统浏览器或 Linux 无头 Chromium、**失败自动全页截图**与鉴权预览、内置 HTML 演示靶场 |
 | **性能压测中心** | 异步高并发压测引擎（1~200 并发）、RPS / Avg / P50 / P95 / P99 / 错误率实时采集、ECharts 双轴曲线、**一键导出标准 Locust 脚本** |
@@ -160,9 +160,9 @@ QA-xx-Platform/
 
 ## 文档导航
 
-- [产品定制文档 (PRD v1.0)](./docs/01-product-design.md)
-- [分阶段研发路线图 (Phase 0 ~ Phase 5 全部完成)](./docs/02-roadmap.md)
-- [系统架构、数据库 ER 模型与三层变量隔离设计](./docs/03-architecture-and-db.md)
-- [架构设计复盘与测试开发面试指南](./docs/04-interview-guide.md)
+- [产品定制文档 (PRD v2.0)](./docs/01-product-design.md)
+- [分阶段研发路线图 (Phase 0 ~ Phase 6)](./docs/02-roadmap.md)
+- [系统架构、数据库 ER 模型与三层变量隔离设计 (v2.0)](./docs/03-architecture-and-db.md)
+- [研发复盘与测试开发面试指南 (AI 协同 + v2.0)](./docs/04-interview-guide.md)
 - [版本变更日志 (CHANGELOG.md)](./CHANGELOG.md)
 - [Docker 与 CI/CD 部署说明](./deploy/README.md)
