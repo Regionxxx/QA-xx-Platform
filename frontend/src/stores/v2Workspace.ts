@@ -1221,7 +1221,7 @@ export const useV2WorkspaceStore = defineStore('v2Workspace', {
         const res = await api.sqlProbe({
           sql: cleanSql,
           variables: contextVars,
-          read_only_guard: db ? db.readOnlyGuard : true,
+          read_only_guard: true,
         })
         return {
           ok: true,

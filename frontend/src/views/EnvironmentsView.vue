@@ -17,7 +17,7 @@
       <!-- Tab 1: Database Connections for SQL Persistence Verification -->
       <el-tab-pane :label="`🗄️ 被测业务数据库连接池 (${v2.dbConnections.length})`" name="db">
         <el-alert
-          title="落库校验安全准则：建议为测试平台分配被测业务库的「只读账号」，并开启 Read-Only Guard（仅放行 SELECT 语句，自动拦截 DELETE/DROP/UPDATE 防止误伤测试库）。"
+          title="落库校验安全准则：SQL 探针由服务端强制只读（仅允许单条 SELECT / WITH，自动拦截 DELETE / DROP / UPDATE 等写语句，客户端不能关闭）；建议为外部数据源分配只读账号。"
           type="info"
           show-icon
           :closable="false"
@@ -38,11 +38,9 @@
               </template>
             </el-table-column>
             <el-table-column prop="username" label="账号" width="120" />
-            <el-table-column label="只读安全锁" width="120">
-              <template #default="{ row }">
-                <el-tag size="small" :type="row.readOnlyGuard ? 'success' : 'warning'">
-                  {{ row.readOnlyGuard ? '仅允许 SELECT' : '读写模式' }}
-                </el-tag>
+            <el-table-column label="只读安全锁" width="150">
+              <template #default>
+                <el-tag size="small" type="success">服务端强制只读</el-tag>
               </template>
             </el-table-column>
             <el-table-column label="操作" width="210">
@@ -144,9 +142,12 @@
         <el-form-item label="密码（保存后自动密文脱敏）">
           <el-input v-model="dbForm.password" type="password" show-password placeholder="输入数据库连接密码" />
         </el-form-item>
-        <el-checkbox v-model="dbForm.readOnlyGuard">
-          开启只读保护锁 (Read-Only Guard)：仅允许执行 SELECT 落库核查，禁止 DELETE / UPDATE / DROP
-        </el-checkbox>
+        <el-alert
+          type="success"
+          :closable="false"
+          show-icon
+          title="只读保护由服务端强制开启：仅允许单条 SELECT / WITH 落库查询，客户端不能关闭；检测到写语句、WITH 内写入或多语句时会被安全拦截。"
+        />
       </el-form>
       <template #footer>
         <el-button @click="dbModalVisible = false">取消</el-button>
@@ -158,7 +159,7 @@
     <!-- Interactive SQL Probe Modal -->
     <el-dialog v-model="probeVisible" :title="`🔍 SQL 在线落库探针 — ${probeTarget?.alias || ''}`" width="680px">
       <div style="margin-bottom: 8px; font-size: 12px; color: var(--qa-muted)">
-        可在此直接验证落库查询语句（若开启只读锁，试运行 <code>DELETE FROM ...</code> 将自动触发安全拦截）：
+        可在此直接验证落库查询语句（服务端强制只读，试运行 <code>DELETE FROM ...</code> 将自动触发安全拦截）：
       </div>
       <el-input v-model="probeSql" type="textarea" :rows="3" />
       <div style="margin: 10px 0; display: flex; justify-content: space-between">
@@ -281,7 +282,7 @@ function openDbDialog(row?: DbConnectionConfig) {
   dbForm.database = row?.database || ''
   dbForm.username = row?.username || 'qa_readonly'
   dbForm.password = ''
-  dbForm.readOnlyGuard = row ? row.readOnlyGuard : true
+  dbForm.readOnlyGuard = true
   dbModalVisible.value = true
 }
 
@@ -298,7 +299,7 @@ function handleSaveDb() {
     port: dbForm.port,
     database: dbForm.database.trim(),
     username: dbForm.username.trim(),
-    readOnlyGuard: dbForm.readOnlyGuard,
+    readOnlyGuard: true,
   })
   dbModalVisible.value = false
   ElMessage.success('被测业务数据库地址已保存')
