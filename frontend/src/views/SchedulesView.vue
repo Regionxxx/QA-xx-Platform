@@ -5,7 +5,21 @@
         <h2 class="page-title">定时巡检与告警通知</h2>
         <p class="page-subtitle">配置 Cron 定时自动回归、失败重跑策略以及钉钉 / 企业微信 / 飞书 / 自定义 Webhook 告警</p>
       </div>
-      <el-button v-if="store.canManageOps" type="primary" :disabled="!store.currentProjectId" @click="openDialog()">新建定时任务</el-button>
+      <div v-if="store.canManageOps" style="display: flex; gap: 8px">
+        <el-dropdown @command="applyScheduleTemplate">
+          <el-button :disabled="!store.currentProjectId" type="success" plain>
+            📚 插入实战巡检范例
+          </el-button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item command="morning_smoke">1. 每日 09:00 政企云管晨检核心冒烟</el-dropdown-item>
+              <el-dropdown-item command="billing_5m">2. 每 5 分钟核心计费防资损高频巡检 (失败重跑2次)</el-dropdown-item>
+              <el-dropdown-item command="nightly_full">3. 每日 02:00 夜间全量回归 + 钉钉告警范例</el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
+        <el-button type="primary" :disabled="!store.currentProjectId" @click="openDialog()">新建定时任务</el-button>
+      </div>
     </div>
 
     <el-empty v-if="!store.currentProjectId" description="请先选择项目" />
@@ -204,6 +218,33 @@ async function loadData() {
 }
 
 watch(() => store.currentProjectId, loadData, { immediate: true })
+
+function applyScheduleTemplate(key: string) {
+  openDialog()
+  if (key === 'morning_smoke') {
+    form.name = '[CRON-OPS-01] 每日 09:00 政企云管核心链路晨检'
+    form.cron_expr = '0 9 * * *'
+    form.retry_count = 1
+    form.webhook_type = 'wecom'
+    form.webhook_url = 'https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=demo-morning-smoke'
+    form.notify_on = 'always'
+  } else if (key === 'billing_5m') {
+    form.name = '[CRON-BILL-01] 每 5 分钟订单与配额防资损高频巡检'
+    form.cron_expr = '*/5 * * * *'
+    form.retry_count = 2
+    form.webhook_type = 'feishu'
+    form.webhook_url = 'https://open.feishu.cn/open-apis/bot/v2/hook/demo-billing-guard'
+    form.notify_on = 'on_failure'
+  } else {
+    form.name = '[CRON-FULL-01] 每日凌晨 02:00 全模块回归与钉钉失败告警'
+    form.cron_expr = '0 2 * * *'
+    form.retry_count = 1
+    form.webhook_type = 'dingtalk'
+    form.webhook_url = 'https://oapi.dingtalk.com/robot/send?access_token=demo-nightly-token'
+    form.notify_on = 'on_failure'
+  }
+  ElMessage.info('已自动填入巡检范例参数，确认套件与环境后点击「保存」即可生效')
+}
 
 function openDialog(row?: any) {
   editingId.value = row ? row.id : null

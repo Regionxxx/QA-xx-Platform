@@ -6,7 +6,18 @@
         <p class="page-subtitle">内置高并发异步压测引擎（RPS / P95 / P99 / 错误率实时分析），并支持一键导出标准 Locust 脚本</p>
       </div>
       <div v-if="store.canWriteAsset" style="display: flex; gap: 8px">
-        <el-button :disabled="!store.currentProjectId" @click="createDemoPerf">一键生成演示压测</el-button>
+        <el-dropdown @command="createPerfTemplate">
+          <el-button :disabled="!store.currentProjectId" type="success" plain>
+            📚 插入实战压测范例
+          </el-button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item command="health_baseline">1. [PERF-OPS-001] 网关 /health 高并发基线 (20并发 / 5s)</el-dropdown-item>
+              <el-dropdown-item command="iam_login">2. [PERF-IAM-001] 统一登录签发 JWT 吞吐压测 (12并发 / 5s)</el-dropdown-item>
+              <el-dropdown-item command="bill_order">3. [PERF-BILL-001] 计费下单写库并发压测 (8并发 / 5s)</el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
         <el-button type="primary" :disabled="!store.currentProjectId" @click="dialogVisible = true">新建压测任务</el-button>
       </div>
     </div>
@@ -213,17 +224,40 @@ async function handleCreate() {
   await loadData()
 }
 
-async function createDemoPerf() {
+async function createPerfTemplate(key: string) {
   if (!store.currentProjectId) return
-  await api.createPerfTask(store.currentProjectId, {
-    name: '演示靶场健康检查 10并发/5秒压测',
-    method: 'GET',
-    target_url: 'http://127.0.0.1:8000/health',
-    users: 10,
-    duration_seconds: 5,
-    spawn_rate: 10,
-  })
-  ElMessage.success('已生成演示压测任务，点「开始压测」即可查看 RPS 与 P95/P99 图表！')
+  const map: Record<string, any> = {
+    health_baseline: {
+      name: '[PERF-OPS-001] 核心网关健康探针 20并发/5秒 SLA 基线压测',
+      method: 'GET',
+      target_url: 'http://127.0.0.1:8000/health',
+      users: 20,
+      duration_seconds: 5,
+      spawn_rate: 10,
+    },
+    iam_login: {
+      name: '[PERF-IAM-001] 租户统一登录接口 12并发/5秒 吞吐压测',
+      method: 'POST',
+      target_url: 'http://127.0.0.1:8000/api/v1/demo/login',
+      users: 12,
+      duration_seconds: 5,
+      spawn_rate: 6,
+      body: { username: 'gov_perf_user', password: '123456' },
+    },
+    bill_order: {
+      name: '[PERF-BILL-001] 云资源订单创建写库 8并发/5秒 压测',
+      method: 'POST',
+      target_url: 'http://127.0.0.1:8000/api/v1/demo/orders',
+      users: 8,
+      duration_seconds: 5,
+      spawn_rate: 4,
+      headers: { Authorization: 'Bearer demo-sut-token-2026' },
+      body: { product: 'ecs-perf-4c8g', quantity: 1 },
+    },
+  }
+  const payload = map[key] || map.health_baseline
+  await api.createPerfTask(store.currentProjectId, payload)
+  ElMessage.success(`已插入压测范例「${payload.name}」，点「开始压测」即可生成 RPS 与 P95/P99 图表！`)
   await loadData()
 }
 

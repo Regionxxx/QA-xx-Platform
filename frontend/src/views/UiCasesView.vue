@@ -6,7 +6,18 @@
         <p class="page-subtitle">关键字驱动浏览器步骤编排，支持无头/有头模式运行、步骤截图与失败自动留痕</p>
       </div>
       <div v-if="store.canWriteAsset" style="display: flex; gap: 8px">
-        <el-button :disabled="!store.currentProjectId" @click="createDemoUiCase">一键生成靶场演示用例</el-button>
+        <el-dropdown @command="createUiTemplate">
+          <el-button :disabled="!store.currentProjectId" type="success" plain>
+            📚 插入实战 UI 范例模板
+          </el-button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item command="login_ok">1. 政企靶场登录与欢迎语全流程校验 (7步含截图)</el-dropdown-item>
+              <el-dropdown-item command="login_empty">2. 空账号异常登录前端防呆提示校验</el-dropdown-item>
+              <el-dropdown-item command="page_smoke">3. 页面标题、URL 与关键表单 DOM 存活巡检</el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
         <el-button type="primary" :disabled="!store.currentProjectId" @click="openDialog()">新建 UI 用例</el-button>
       </div>
     </div>
@@ -264,23 +275,49 @@ async function handleSave() {
   await loadData()
 }
 
-async function createDemoUiCase() {
+async function createUiTemplate(tplKey: string) {
   if (!store.currentProjectId) return
+  const templates: Record<string, { name: string; steps: UiStep[] }> = {
+    login_ok: {
+      name: '[UI-IAM-001] 政企靶场正常登录与欢迎语留痕校验',
+      steps: [
+        { action: 'goto', selector: '', value: '/api/v1/demo/ui-page' },
+        { action: 'assert_title', selector: '', value: 'UI 演示靶场' },
+        { action: 'fill', selector: '#username', value: 'gov_tenant_admin' },
+        { action: 'fill', selector: '#password', value: 'Pass@2026' },
+        { action: 'click', selector: '#login-btn', value: '' },
+        { action: 'assert_text', selector: '#result-msg', value: '登录成功：欢迎 gov_tenant_admin' },
+        { action: 'screenshot', selector: '', value: '' },
+      ],
+    },
+    login_empty: {
+      name: '[UI-IAM-002] 空用户名提交触发前端防呆告警校验',
+      steps: [
+        { action: 'goto', selector: '', value: '/api/v1/demo/ui-page' },
+        { action: 'fill', selector: '#username', value: '' },
+        { action: 'click', selector: '#login-btn', value: '' },
+        { action: 'assert_text', selector: '#result-msg', value: '请输入用户名' },
+        { action: 'screenshot', selector: '', value: '' },
+      ],
+    },
+    page_smoke: {
+      name: '[UI-OPS-001] 核心登录门户 DOM 元素与 URL 存活冒烟',
+      steps: [
+        { action: 'goto', selector: '', value: '/api/v1/demo/ui-page' },
+        { action: 'assert_url', selector: '', value: '/api/v1/demo/ui-page' },
+        { action: 'wait_for', selector: '#login-btn', value: '' },
+        { action: 'assert_title', selector: '', value: 'QA-xx-Platform' },
+      ],
+    },
+  }
+  const chosen = templates[tplKey] || templates.login_ok
   await api.createUiCase(store.currentProjectId, {
-    name: '内置靶场登录全流程演示',
+    name: chosen.name,
     start_url: 'http://127.0.0.1:8000',
     headless: true,
-    steps: [
-      { action: 'goto', selector: '', value: '/api/v1/demo/ui-page' },
-      { action: 'assert_title', selector: '', value: 'UI 演示靶场' },
-      { action: 'fill', selector: '#username', value: 'qa_sdet' },
-      { action: 'fill', selector: '#password', value: '123456' },
-      { action: 'click', selector: '#login-btn', value: '' },
-      { action: 'assert_text', selector: '#result-msg', value: '登录成功：欢迎 qa_sdet' },
-      { action: 'screenshot', selector: '', value: '' },
-    ],
+    steps: chosen.steps,
   })
-  ElMessage.success('已生成内置靶场演示用例，点击「运行」即可体验 Playwright 自动化！')
+  ElMessage.success(`已插入实战范例「${chosen.name}」，点击「运行」即可体验 Playwright 自动化！`)
   await loadData()
 }
 

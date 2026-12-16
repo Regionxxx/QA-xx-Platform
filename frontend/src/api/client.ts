@@ -139,4 +139,20 @@ export const api = {
   runPerfTask: (taskId: number) => http.post<any, ApiResponse>(`/perf-tasks/${taskId}/run`),
   exportLocustfile: (taskId: number) => http.get<any, ApiResponse>(`/perf-tasks/${taskId}/locustfile`),
   listPerfReports: (projectId: number) => http.get<any, ApiResponse>(`/projects/${projectId}/perf-reports`),
+
+  // Workspace v2.0 (Persisted Catalog, Real SQL Probe & Strict Case Import)
+  getV2Workspace: (projectId: number) => http.get<any, ApiResponse>(`/projects/${projectId}/v2-workspace`),
+  saveV2Workspace: (projectId: number, payload: any) =>
+    http.put<any, ApiResponse>(`/projects/${projectId}/v2-workspace`, { payload }),
+  sqlProbe: (payload: { sql: string; variables?: Record<string, any>; read_only_guard?: boolean }) =>
+    http.post<any, ApiResponse>('/v2/sql-probe', payload),
+  validateImportText: (payload: { filename: string; content: string }) =>
+    http.post<any, ApiResponse>('/v2/import-text', payload),
+  validateImportFile: (file: File) => {
+    const fd = new FormData()
+    fd.append('file', file)
+    return http.post<any, ApiResponse>('/v2/import-file', fd, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    })
+  },
 }

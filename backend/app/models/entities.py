@@ -222,3 +222,16 @@ class PerfReport(Base):
     p99_rt_ms: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     timeline: Mapped[List[Dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class WorkspaceCatalog(Base):
+    """Per-project persisted v2.0 modular catalog (modules, test cases, grouped APIs, SQL rules, defects)."""
+
+    __tablename__ = "workspace_catalogs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    project_id: Mapped[int] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), unique=True, nullable=False, index=True
+    )
+    payload: Mapped[Dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)

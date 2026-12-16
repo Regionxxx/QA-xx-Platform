@@ -35,11 +35,18 @@
             <el-icon><Setting /></el-icon>
             <template #title>环境配置</template>
           </el-menu-item>
+          <el-menu-item index="/test-cases">
+            <el-icon><Notebook /></el-icon>
+            <template #title>
+              <span>测试用例库</span>
+              <span v-if="v2.pendingDraftCount > 0" class="nav-badge warn">{{ v2.pendingDraftCount }}</span>
+            </template>
+          </el-menu-item>
 
           <div v-if="!store.sidebarCollapsed" class="menu-group-label">自动化引擎</div>
           <el-menu-item index="/api-cases">
             <el-icon><Connection /></el-icon>
-            <template #title>接口自动化</template>
+            <template #title>模块化接口调试</template>
           </el-menu-item>
           <el-menu-item index="/ui-cases">
             <el-icon><Monitor /></el-icon>
@@ -50,7 +57,7 @@
             <template #title>性能压测</template>
           </el-menu-item>
 
-          <div v-if="!store.sidebarCollapsed" class="menu-group-label">调度与报告</div>
+          <div v-if="!store.sidebarCollapsed" class="menu-group-label">调度与质量闭环</div>
           <el-menu-item index="/suites">
             <el-icon><Collection /></el-icon>
             <template #title>测试套件</template>
@@ -58,6 +65,15 @@
           <el-menu-item index="/schedules">
             <el-icon><Timer /></el-icon>
             <template #title>定时巡检</template>
+          </el-menu-item>
+          <el-menu-item index="/defects">
+            <el-icon><WarningFilled /></el-icon>
+            <template #title>
+              <span>缺陷与研判</span>
+              <span v-if="v2.pendingTriageCount + v2.openDefectCount > 0" class="nav-badge danger">
+                {{ v2.pendingTriageCount + v2.openDefectCount }}
+              </span>
+            </template>
           </el-menu-item>
           <el-menu-item index="/reports">
             <el-icon><DocumentChecked /></el-icon>
@@ -75,7 +91,7 @@
       </div>
 
       <div v-if="!store.sidebarCollapsed" class="sidebar-footer">
-        <span class="ver-pill">v1.0 · Full-Stack QA</span>
+        <span class="ver-pill">v2.0 · Library-Style QA</span>
       </div>
     </el-aside>
 
@@ -108,6 +124,12 @@
         </div>
 
         <div class="topbar-right">
+          <button type="button" class="catalog-trigger" @click="catalogVisible = true">
+            <el-icon :size="15"><Search /></el-icon>
+            <span class="catalog-trigger-text">图书馆前台全局检索 (索书号 / TC / API / SQL / BUG)</span>
+            <kbd class="catalog-kbd">Ctrl K</kbd>
+          </button>
+
           <el-tooltip :content="store.isDark ? '切换亮色模式' : '切换暗黑模式'" placement="bottom">
             <el-button circle class="theme-btn" @click="store.toggleTheme()">
               <el-icon :size="16">
@@ -136,12 +158,14 @@
           </transition>
         </router-view>
       </el-main>
+
+      <GlobalCatalogModal v-model="catalogVisible" />
     </el-container>
   </el-container>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   Collection,
@@ -153,37 +177,68 @@ import {
   FolderOpened,
   Monitor,
   Moon,
+  Notebook,
   Odometer,
+  Search,
   Setting,
   Sunny,
   Timer,
   UserFilled,
+  WarningFilled,
 } from '@element-plus/icons-vue'
+import GlobalCatalogModal from '@/components/GlobalCatalogModal.vue'
 import { useAppStore } from '@/stores/app'
+import { useV2WorkspaceStore } from '@/stores/v2Workspace'
 
 const route = useRoute()
 const router = useRouter()
 const store = useAppStore()
+const v2 = useV2WorkspaceStore()
+const catalogVisible = ref(false)
 
 const titleMap: Record<string, string> = {
   '/dashboard': '工作台概览',
   '/projects': '项目管理',
   '/environments': '环境配置',
-  '/api-cases': '接口自动化',
+  '/test-cases': '测试用例库与 AI 草稿中心',
+  '/api-cases': '模块化接口调试与数据驱动',
   '/ui-cases': 'UI 自动化',
   '/perf': '性能压测',
   '/suites': '测试套件',
   '/schedules': '定时巡检',
+  '/defects': '失败研判与缺陷管理',
   '/reports': '测试报告',
   '/users': '用户与权限管理',
 }
 
 const currentPageTitle = computed(() => titleMap[route.path] || 'QA-xx-Platform')
 
+function onGlobalKeydown(e: KeyboardEvent) {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+    e.preventDefault()
+    catalogVisible.value = !catalogVisible.value
+  }
+}
+
+watch(
+  () => store.currentProjectId,
+  (pid) => {
+    if (pid) {
+      v2.syncFromBackend(pid)
+    }
+  },
+  { immediate: true },
+)
+
 onMounted(() => {
+  window.addEventListener('keydown', onGlobalKeydown)
   store.applyTheme()
   store.refreshMe()
   store.fetchProjects()
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onGlobalKeydown)
 })
 
 function handleLogout() {
@@ -305,6 +360,22 @@ function handleLogout() {
   border-radius: 999px;
 }
 
+.nav-badge {
+  margin-left: 8px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: #fff;
+}
+.nav-badge.warn {
+  background: #f59e0b;
+}
+.nav-badge.danger {
+  background: #ef4444;
+}
+
 .right-pane {
   min-width: 0;
 }
@@ -335,17 +406,56 @@ function handleLogout() {
   font-size: 15px;
   font-weight: 600;
   color: var(--qa-text);
+  white-space: nowrap;
 }
 
 .project-picker {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-shrink: 0;
 }
 
 .ctx-label {
   font-size: 12.5px;
   color: var(--qa-muted);
+  white-space: nowrap;
+}
+
+.catalog-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--qa-border);
+  background: var(--qa-surface-subtle);
+  color: var(--qa-muted);
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: all 0.16s;
+  white-space: nowrap;
+}
+.catalog-trigger:hover {
+  border-color: #4f46e5;
+  color: var(--qa-text);
+}
+.catalog-trigger-text {
+  max-width: 215px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.catalog-kbd {
+  font-family: Consolas, monospace;
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--qa-border);
+  background: var(--qa-surface);
+  color: var(--qa-text);
+  white-space: nowrap;
 }
 
 .theme-btn {

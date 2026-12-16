@@ -56,6 +56,62 @@ async def init_db() -> None:
             if cols and "dataset" not in col_names:
                 await conn.execute(text("ALTER TABLE api_cases ADD COLUMN dataset JSON NOT NULL DEFAULT '[]'"))
 
+            # Seed real demo business tables for authentic SQL persistence & Pre/Post Delta verification
+            await conn.execute(
+                text(
+                    """
+                    CREATE TABLE IF NOT EXISTS t_cloud_orders (
+                        order_id TEXT PRIMARY KEY,
+                        tenant_id TEXT NOT NULL,
+                        product TEXT NOT NULL,
+                        quantity INTEGER NOT NULL,
+                        status TEXT NOT NULL,
+                        created_at TEXT NOT NULL
+                    )
+                    """
+                )
+            )
+            await conn.execute(
+                text(
+                    """
+                    CREATE TABLE IF NOT EXISTS t_tenant_quota (
+                        tenant_id TEXT PRIMARY KEY,
+                        order_count INTEGER NOT NULL,
+                        vcpu_used INTEGER NOT NULL,
+                        quota_limit INTEGER NOT NULL
+                    )
+                    """
+                )
+            )
+            await conn.execute(
+                text(
+                    """
+                    CREATE TABLE IF NOT EXISTS t_iam_audit_log (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        username TEXT NOT NULL,
+                        login_status TEXT NOT NULL,
+                        fail_count INTEGER NOT NULL,
+                        created_at TEXT NOT NULL
+                    )
+                    """
+                )
+            )
+            await conn.execute(
+                text(
+                    "INSERT OR IGNORE INTO t_tenant_quota (tenant_id, order_count, vcpu_used, quota_limit) VALUES ('gov_tenant', 4, 16, 100), ('ops_admin', 2, 8, 200)"
+                )
+            )
+            await conn.execute(
+                text(
+                    "INSERT OR IGNORE INTO t_cloud_orders (order_id, tenant_id, product, quantity, status, created_at) VALUES ('ORD-2026A81', 'gov_tenant', 'ecs-4c8g', 1, 'CREATED', '2026-12-15 19:00:00')"
+                )
+            )
+            await conn.execute(
+                text(
+                    "INSERT INTO t_iam_audit_log (username, login_status, fail_count, created_at) SELECT 'gov_tenant', 'SUCCESS', 0, '2026-12-15 19:00:00' WHERE NOT EXISTS (SELECT 1 FROM t_iam_audit_log)"
+                )
+            )
+
     async with AsyncSessionLocal() as session:
         has_admin = (await session.execute(select(User).where(User.role == "admin").limit(1))).scalar_one_or_none()
         if not has_admin:

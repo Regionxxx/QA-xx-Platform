@@ -4,7 +4,7 @@ import uuid
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
@@ -43,9 +43,19 @@ class DemoSeedRequest(BaseModel):
 
 
 @router.post("/login")
-async def demo_login(payload: DemoLoginRequest):
+async def demo_login(payload: DemoLoginRequest, db: AsyncSession = Depends(get_db)):
     if not payload.username:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="username required")
+    try:
+        await db.execute(
+            text(
+                "INSERT INTO t_iam_audit_log (username, login_status, fail_count, created_at) VALUES (:u, 'SUCCESS', 0, datetime('now'))"
+            ),
+            {"u": payload.username},
+        )
+        await db.commit()
+    except Exception:
+        await db.rollback()
     return ok({"access_token": _DEMO_TOKEN, "user": payload.username})
 
 
@@ -53,6 +63,7 @@ async def demo_login(payload: DemoLoginRequest):
 async def demo_create_order(
     payload: DemoOrderCreate,
     authorization: Optional[str] = Header(default=None),
+    db: AsyncSession = Depends(get_db),
 ):
     if authorization != f"Bearer {_DEMO_TOKEN}":
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Missing or invalid demo token")
@@ -64,6 +75,22 @@ async def demo_create_order(
         "status": "CREATED",
     }
     _DEMO_ORDERS[order_id] = order
+    try:
+        await db.execute(
+            text(
+                "INSERT INTO t_cloud_orders (order_id, tenant_id, product, quantity, status, created_at) VALUES (:oid, 'gov_tenant', :prod, :qty, 'CREATED', datetime('now'))"
+            ),
+            {"oid": order_id, "prod": payload.product, "qty": payload.quantity},
+        )
+        await db.execute(
+            text(
+                "UPDATE t_tenant_quota SET order_count = order_count + 1, vcpu_used = vcpu_used + (:qty * 4) WHERE tenant_id = 'gov_tenant'"
+            ),
+            {"qty": payload.quantity},
+        )
+        await db.commit()
+    except Exception:
+        await db.rollback()
     return ok(order, message="order created")
 
 
