@@ -8,6 +8,7 @@
         </p>
       </div>
       <div style="display: flex; gap: 8px">
+        <ManualBug v-if="appStore.canWriteAsset" :key="appStore.currentProjectId||0" @created="(bug:any)=>{activeTab='bugs';v2.selectedModuleId='ALL';openBugDrawer(bug)}"/>
         <el-button plain size="small" @click="handleResetProto">重置 v2.0 演示样本</el-button>
       </div>
     </div>
@@ -256,7 +257,7 @@
             type="success"
             size="small"
             :loading="retestingBugId === activeBug.id"
-            @click="handleAutomatedRetest(activeBug)"
+            v-show="!activeBug.evidence.manual" @click="handleAutomatedRetest(activeBug)"
           >
             🔄 一键自动化复测验证
           </el-button>
@@ -270,7 +271,7 @@
           <el-descriptions-item label="模块责任开发">
             <strong>{{ activeBug.assigneeDev }}</strong> ({{ activeBug.assigneeContact }})
           </el-descriptions-item>
-          <el-descriptions-item label="自动复现步骤" :span="2">
+          <el-descriptions-item label="复现步骤" :span="2">
             <pre style="margin: 0; white-space: pre-wrap; font-family: inherit">{{ activeBug.reproduceSteps }}</pre>
           </el-descriptions-item>
         </el-descriptions>
@@ -303,7 +304,14 @@
         </el-card>
 
         <el-tabs v-model="bugDetailTab">
-          <el-tab-pane label="冻结现场证据快照 (HTTP + SQL落库)" name="evidence">
+          <el-tab-pane v-if="activeBug.evidence.manual" label="手工测试证据" name="evidence">
+            <p>环境 {{activeBug.evidence.envName}} · 版本 {{activeBug.evidence.manual.version}} · {{activeBug.evidence.manual.priority}} · {{activeBug.evidence.manual.frequency}}</p>
+            <p>预置条件 · {{activeBug.evidence.manual.setup}}</p>
+            <el-button v-for="f in activeBug.evidence.manual.attachments" link type="primary" @click="downloadManual(f)">{{f.name}}</el-button>
+            <p>预期 · {{activeBug.expectedBehavior}}</p><p>实际 · {{activeBug.actualBehavior}}</p>
+            <router-link v-if="activeBug.evidence.v3CaseId" :to="{path:'/test-cases/'+activeBug.evidence.v3CaseId,query:{session:activeBug.evidence.manual.session}}">查看原始批次 · 步骤 {{activeBug.evidence.manual.index}} {{activeBug.evidence.manual.row}}</router-link>
+          </el-tab-pane>
+          <el-tab-pane v-else label="冻结现场证据快照 (HTTP + SQL落库)" name="evidence">
             <el-alert :title="activeBug.evidence.assertionDiff" type="error" show-icon :closable="false" style="margin-bottom: 8px" />
             <div v-if="activeBug.evidence.sqlEvidence && activeBug.evidence.sqlEvidence.length" style="margin-bottom: 10px">
               <div style="font-size: 12.5px; font-weight: 600; margin-bottom: 4px; color: #ef4444">
@@ -341,6 +349,12 @@
 </template>
 
 <script setup lang="ts">
+import {http} from '@/api/client'
+async function downloadManual(f:any){
+ const r=await http.get('/projects/'+appStore.currentProjectId+'/v34/files/'+f.id,{responseType:'blob'})
+ const a=document.createElement('a');a.href=URL.createObjectURL(r as any);a.download=f.name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
+}
+import ManualBug from '@/components/v3/ManualBug.vue'
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
@@ -393,7 +407,7 @@ const filteredBugs = computed(() => {
   const q = bugKw.value.trim().toLowerCase()
   const sevWeight: Record<string, number> = { 致命: 0, 严重: 1, 一般: 2, 提示: 3 }
   const list = v2.defects.filter((b: DefectItem) => {
-    if (!allowedModuleIds.value.has(b.moduleId)) return false
+    if (v2.selectedModuleId!=='ALL'&&!allowedModuleIds.value.has(b.moduleId)) return false
     if (filterBugStatus.value && b.status !== filterBugStatus.value) return false
     if (
       q &&

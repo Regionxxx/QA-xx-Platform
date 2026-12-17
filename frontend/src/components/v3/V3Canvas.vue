@@ -54,7 +54,7 @@
     >
       <div class="node-head">
         <span class="v3-method" :class="'m-' + methodOf(node).toLowerCase()">{{ node.part ? (['start','stop'].includes(node.part)?'范围':'排查') : methodOf(node) }}</span>
-        <span class="node-op">{{ node.part ? parts[node.part] : ifaceOf(node)?.op_name || '未绑定接口' }}</span>
+        <span class="node-op">{{ node.part ? node.config?.name||parts[node.part] : ifaceOf(node)?.op_name || '未绑定接口' }}</span>
         <span class="node-state" :title="stateTitle(node)">
           <span class="state-dot"></span>
         </span>

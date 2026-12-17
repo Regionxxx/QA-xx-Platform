@@ -304,6 +304,7 @@
         </template>
       </main>
 
+      <PartEditor v-if="store.inspectorOpen&&store.activeNode?.part" :key="store.activeNode.id" :node="store.activeNode" @close="onCloseInspector"/>
       <V3Inspector
         v-if="store.inspectorOpen && store.activeNode && !store.activeNode.part"
         @close="onCloseInspector"
@@ -401,6 +402,7 @@ const envModel = computed({
   set: (v: number | null) => store.setEnv(v),
 })
 
+import PartEditor from '@/components/v3/PartEditor.vue'
 import NodeParts from '@/components/v3/NodeParts.vue'
 import {capturePlan} from '@/utils/capture'
 import {parts} from '@/utils/nodeParts'
@@ -662,6 +664,8 @@ function addInterfaceNode(iface: any, x?: number, y?: number) {
   }
 }
 function addPart(kind:string,target?:string,x?:number,y?:number){
+ const template=store.workspace?.templates?.find(t=>t.id===kind&&!t.archived)
+ if(template)kind=template.kind
  const flow=activeCase.value?.orchestration
  if(!canEdit.value||!flow||!Object.hasOwnProperty.call(parts,kind))return
  const wrap=canvasWrapRef.value
@@ -670,13 +674,12 @@ function addPart(kind:string,target?:string,x?:number,y?:number){
  const px=Math.max(8,x??(t?t.x+(kind==='stop'?214:-214):(wrap?.scrollLeft||0)+36))
  let py=Math.max(8,y??(t?t.y+140:(wrap?.scrollTop||0)+28))
  while(flow.nodes.some(n=>Math.abs(n.x-px)<190&&Math.abs(n.y-py)<108))py+=124
- flow.nodes.push({id,alias:id,interface_id:'',part:kind,x:px,y:py})
+ flow.nodes.push({id,alias:id,interface_id:'',part:kind,config:template?JSON.parse(JSON.stringify(template)):undefined,x:px,y:py})
  if(target){
   const res=kind==='stop'?store.connectNodes(target,id):store.connectNodes(id,target)
   if(!res.ok)ElMessage.warning(res.reason)
  }
- selectNode(id,false,false)
- store.setInspectorOpen(false)
+ selectNode(id,false,true)
  store.touch()
  if(wrap&&py+110>wrap.scrollTop+wrap.clientHeight)void nextTick(()=>wrap.scrollTo({top:py-30,behavior:'smooth'}))
 }
@@ -732,9 +735,7 @@ function selectNode(id: string, additive = false, openInspector = true) {
   }
 }
 function onSelectNode(payload: { id: string; additive: boolean }) {
-  if(store.findNode(payload.id)?.part)libTab.value='parts'
-  selectNode(payload.id, payload.additive,libTab.value!=='parts')
-  if(libTab.value==='parts'&&!store.inspectorPinned)store.setInspectorOpen(false)
+  selectNode(payload.id,payload.additive,true)
 }
 function onSelectEdge(edgeId: string) {
   store.selectedEdgeId = edgeId

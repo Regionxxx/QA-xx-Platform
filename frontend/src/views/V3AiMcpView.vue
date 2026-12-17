@@ -2561,7 +2561,7 @@ onBeforeUnmount(() => {
   gap: 16px;
   align-items: start;
 }
-.main-col { display:grid; grid-template-columns:minmax(300px, 0.85fr) minmax(400px,1.35fr); gap:16px; align-items:start;min-width:0 }
+.main-col { display:grid; grid-template-columns:minmax(300px, 0.85fr) minmax(400px,1.35fr); gap:16px; align-items:stretch;min-width:0 }
 .flow-lines{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 .flow-lines span{color:var(--el-color-primary);background:#6366f114;border-radius:6px;padding:6px 9px;font-size:12px}
 @media(max-width:1150px){.main-col{display:flex;flex-direction:column;align-items:stretch}}

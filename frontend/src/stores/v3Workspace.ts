@@ -45,6 +45,7 @@ export interface V3Mock {
 }
 export interface V3Node {
   part?: string
+  config?:Record<string,any>
   components?: string[]
   mock_id?: string | null
   id: string
@@ -106,6 +107,7 @@ export interface V3Case {
 }
 
 export interface V3Workspace {
+  templates?:any[]
   folders?: V3Folder[]
   mocks?: V3Mock[]
   schema_version?: number

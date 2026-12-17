@@ -1,9 +1,9 @@
 <template>
   <div class="v3-toolbox-page">
-    <!-- Hero -->
+    <PartEditor v-if="store.workspace" :key="store.projectId||0"/>
     <section class="tb-hero">
       <div class="tb-hero-main">
-        <div class="tb-eyebrow">V3.1 · PUBLIC COMPONENTS &amp; ADAPTERS</div>
+        <div class="tb-eyebrow">V3.4 · PUBLIC COMPONENTS &amp; ADAPTERS</div>
         <h2 class="tb-title">公共组件</h2>
         <p class="tb-subtitle">可复用的测试能力组件与适配器</p>
         <p class="tb-lead">给测试同学可复用的测试能力组件与适配器：已可用组件 + 预留适配器，统一入口、契约与扩展点；日志、数据库只读、失败证据与 AI-MCP 在此沉淀，JMeter / 调度 / 通知 / CI / 截图先以契约预留。</p>
@@ -334,6 +334,7 @@
 </template>
 
 <script setup lang="ts">
+import PartEditor from '@/components/v3/PartEditor.vue'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'

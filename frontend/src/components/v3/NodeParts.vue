@@ -1,6 +1,7 @@
 <template>
  <section class="parts">
   <strong>公共组件</strong>
+  <PartEditor compact @add="(id:string)=>emit('add',id)"/>
   <p>拖到画布自由摆放，再从右侧端口连线。点击 ＋ 也可添加。</p>
   <div class="palette">
    <button v-for="(label,k) in parts" :key="k" :disabled="!editable" :draggable="editable"
@@ -53,6 +54,7 @@ import {useAppStore} from '@/stores/app'
 import {maskSensitiveValue} from '@/utils/v3Evidence'
 import {parts} from '@/utils/nodeParts'
 import {api} from '@/api/client'
+import PartEditor from './PartEditor.vue'
 import MockScenes from './MockScenes.vue'
 const store=useV3WorkspaceStore(),app=useAppStore()
 const editable=computed(()=>app.canWriteAsset&&!store.running)

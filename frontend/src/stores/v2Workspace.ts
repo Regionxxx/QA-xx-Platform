@@ -113,6 +113,7 @@ export interface GroupedApiItem {
 }
 
 export interface EvidenceSnapshot {
+  manual?:any
   capturedAt: string
   envName: string
   modulePath: string
@@ -178,7 +179,7 @@ export interface DefectItem {
   assigneeDev: string
   assigneeContact: string
   reporter: string
-  triggerMode: '经理研判提单' | '核心套件直通告警'
+  triggerMode: '经理研判提单' | '核心套件直通告警' | '手工创建'
   notifySynced: boolean
   notifyChannel: string
   reproduceSteps: string

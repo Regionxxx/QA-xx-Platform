@@ -7,7 +7,7 @@ export interface ApiResponse<T = any> {
   data: T
 }
 
-const http = axios.create({
+export const http = axios.create({
   baseURL: '/api/v1',
   timeout: 150000,
 })
