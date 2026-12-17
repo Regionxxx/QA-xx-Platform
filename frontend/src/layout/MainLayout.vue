@@ -110,7 +110,7 @@
       </div>
 
       <div v-if="!store.sidebarCollapsed" class="sidebar-footer">
-        <span class="ver-pill">v3.1 · Automation Workbench</span>
+        <span class="ver-pill">v3.3 · Automation Workbench</span>
       </div>
     </el-aside>
 
@@ -227,7 +227,7 @@ const titleMap: Record<string, string> = {
   '/test-cases': '测试用例库',
   '/orchestration': '自动化编排工作台',
   '/daily-report': '测试日报',
-  '/ai-mcp': 'AI 协作（MCP 预留）',
+  '/ai-mcp': 'AI 协作（MCP）',
   '/toolbox': '公共组件',
   '/legacy/test-cases': '旧用例库（历史 / 兼容）',
   '/legacy/api-cases': '模块化接口调试（旧版）',

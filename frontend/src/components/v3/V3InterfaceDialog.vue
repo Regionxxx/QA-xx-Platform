@@ -57,6 +57,7 @@
         </el-form-item>
       </div>
 
+      <MockScenes v-if="interfaceId" :interface-id="interfaceId"/>
       <el-tabs v-model="activeTab" class="iface-tabs">
         <el-tab-pane label="请求定义" name="request">
           <div class="form-section">
@@ -208,6 +209,7 @@ const emit = defineEmits<{
   (e: 'saved', interfaceId: string): void
 }>()
 
+import MockScenes from './MockScenes.vue'
 const store = useV3WorkspaceStore()
 const isEdit = computed(() => Boolean(props.interfaceId && store.interfaces.some((i) => i.id === props.interfaceId)))
 const activeTab = ref('request')

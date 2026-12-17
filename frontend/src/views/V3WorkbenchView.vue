@@ -101,6 +101,7 @@
           <button type="button" :class="{ active: libTab === 'cases' }" @click="libTab = 'cases'">
             <el-icon><Tickets /></el-icon> 用例库 <span class="lib-tab-count">{{ store.cases.length }}</span>
           </button>
+          <button type="button" :class="{active:libTab==='parts'}" @click="libTab='parts'">组件</button>
         </div>
 
         <!-- Interfaces library -->
@@ -176,17 +177,20 @@
           </div>
         </div>
 
+        <NodeParts v-else-if="libTab==='parts'" @add="addPart" :problem="plan.error"/>
         <!-- Cases library -->
         <div v-else class="lib-pane">
+
           <div class="lib-search">
             <el-input v-model="caseSearch" size="small" placeholder="搜索用例标题 / ID / 标签" clearable>
               <template #prefix><el-icon><Search /></el-icon></template>
             </el-input>
           </div>
+          <CaseModuleTree compact :key="store.projectId||0" v-model="caseModule" v-model:bad-only="caseBad" :cases="matchingCases"/>
           <div class="lib-toolbar">
-            <span class="lib-toolbar-label">全部用例 · {{ filteredCases.length }}</span>
+            <span class="lib-toolbar-label">{{caseModule==='_none'?'未分配模块':caseModule?moduleLabel(store.modules,caseModule):'全部用例'}} · {{ filteredCases.length }}</span>
             <span class="flex1"></span>
-            <el-button size="small" text type="primary" @click="goCases"><el-icon><Plus /></el-icon> 用例库 / 新建</el-button>
+            <el-button size="small" text type="primary" @click="router.push({path:'/test-cases',query:{create:'1',module:caseModule}})"><el-icon><Plus /></el-icon> 新建用例</el-button>
           </div>
           <div class="case-mini-list">
             <button
@@ -199,6 +203,7 @@
             >
               <span class="cm-dot" :class="statusClass(c.status, Boolean(c.needs_retest))"></span>
               <span class="cm-main">
+
                 <span class="cm-title">{{ c.title }}</span>
                 <span class="cm-meta"><span class="v3-prio" :class="priorityClass(c.priority)">{{ c.priority }}</span> {{ moduleShort(c.module_id) }} · {{ c.id }}</span>
               </span>
@@ -256,12 +261,13 @@
         <template v-else>
           <div ref="canvasWrapRef" class="canvas-wrap" @dragover.prevent @drop.prevent="onCanvasDrop" @wheel="onCanvasWheel">
             <V3Canvas
+              @parts="(id:string)=>{libTab='parts';store.selectedNodeIds=[id];store.setInspectorOpen(false)}"
               :nodes="activeCase.orchestration?.nodes || []"
               :edges="activeCase.orchestration?.edges || []"
               :interfaces-by-id="store.interfacesById"
               :selected-node-ids="store.selectedNodeIds"
               :selected-edge-id="store.selectedEdgeId"
-              :node-statuses="nodeStatuses"
+              :node-statuses="nodeStatuses" :scope-nodes="plan.groups.get(store.selectedNodeIds[0])"
               :readonly="!canEdit"
               @select-node="onSelectNode"
               @select-edge="onSelectEdge"
@@ -299,7 +305,7 @@
       </main>
 
       <V3Inspector
-        v-if="store.inspectorOpen && store.activeNode"
+        v-if="store.inspectorOpen && store.activeNode && !store.activeNode.part"
         @close="onCloseInspector"
         @edit-interface="openEditInterface"
       />
@@ -395,8 +401,16 @@ const envModel = computed({
   set: (v: number | null) => store.setEnv(v),
 })
 
-const libTab = ref<'interfaces' | 'cases'>('interfaces')
+import NodeParts from '@/components/v3/NodeParts.vue'
+import {capturePlan} from '@/utils/capture'
+import {parts} from '@/utils/nodeParts'
+const plan=computed(()=>capturePlan(activeCase.value?.orchestration))
+const libTab = ref<'interfaces' | 'cases' | 'parts'>('interfaces')
 const ifaceSearch = ref('')
+import CaseModuleTree from '@/components/v3/CaseModuleTree.vue'
+const caseModule=ref(''),caseBad=ref(false)
+watch(()=>store.projectId,()=>{caseModule.value='';caseBad.value=false})
+
 const caseSearch = ref('')
 const filterModuleId = ref('')
 const treeRef = ref<any>(null)
@@ -456,12 +470,17 @@ const filteredInterfaces = computed(() => {
     })
     .sort((a, b) => String(a.op_name).localeCompare(String(b.op_name)))
 })
-const filteredCases = computed(() => {
+const matchingCases = computed(() => {
   const kw = caseSearch.value.trim().toLowerCase()
   return store.cases.filter((c) => {
+
     if (!kw) return true
     return [c.title, c.id, ...(c.tags || []), moduleLabel(store.modules, c.module_id)].some((x) => String(x || '').toLowerCase().includes(kw))
   })
+})
+const filteredCases=computed(()=>{
+ const ids=moduleSubtreeIds(caseModule.value)
+ return matchingCases.value.filter(c=>(!caseModule.value||ids.has(c.module_id||'_none'))&&(!caseBad.value||!c.needs_retest&&['failed','blocked'].includes(c.status)))
 })
 const pickerCases = computed(() => {
   const kw = pickerSearch.value.trim().toLowerCase()
@@ -642,8 +661,33 @@ function addInterfaceNode(iface: any, x?: number, y?: number) {
     markNormalInspection()
   }
 }
+function addPart(kind:string,target?:string,x?:number,y?:number){
+ const flow=activeCase.value?.orchestration
+ if(!canEdit.value||!flow||!Object.hasOwnProperty.call(parts,kind))return
+ const wrap=canvasWrapRef.value
+ const t=flow.nodes.find(n=>n.id===target)
+ const id='part_'+Math.random().toString(36).slice(2,11)
+ const px=Math.max(8,x??(t?t.x+(kind==='stop'?214:-214):(wrap?.scrollLeft||0)+36))
+ let py=Math.max(8,y??(t?t.y+140:(wrap?.scrollTop||0)+28))
+ while(flow.nodes.some(n=>Math.abs(n.x-px)<190&&Math.abs(n.y-py)<108))py+=124
+ flow.nodes.push({id,alias:id,interface_id:'',part:kind,x:px,y:py})
+ if(target){
+  const res=kind==='stop'?store.connectNodes(target,id):store.connectNodes(id,target)
+  if(!res.ok)ElMessage.warning(res.reason)
+ }
+ selectNode(id,false,false)
+ store.setInspectorOpen(false)
+ store.touch()
+ if(wrap&&py+110>wrap.scrollTop+wrap.clientHeight)void nextTick(()=>wrap.scrollTo({top:py-30,behavior:'smooth'}))
+}
 function onCanvasDrop(event: DragEvent) {
   if (!canEdit.value) return
+  const part=event.dataTransfer?.getData('application/x-v3-part')
+  const box=canvasWrapRef.value
+  if(part&&box){
+    const rect=box.getBoundingClientRect()
+    return addPart(part,undefined,event.clientX-rect.left+box.scrollLeft-90,event.clientY-rect.top+box.scrollTop-46)
+  }
   const ifaceId = event.dataTransfer?.getData('application/x-v3-interface')
   if (!ifaceId) return
   const iface = store.interfaces.find((i) => i.id === ifaceId)
@@ -688,15 +732,23 @@ function selectNode(id: string, additive = false, openInspector = true) {
   }
 }
 function onSelectNode(payload: { id: string; additive: boolean }) {
-  selectNode(payload.id, payload.additive)
+  if(store.findNode(payload.id)?.part)libTab.value='parts'
+  selectNode(payload.id, payload.additive,libTab.value!=='parts')
+  if(libTab.value==='parts'&&!store.inspectorPinned)store.setInspectorOpen(false)
 }
 function onSelectEdge(edgeId: string) {
   store.selectedEdgeId = edgeId
   store.selectedNodeIds = []
   if (!store.inspectorPinned) store.setInspectorOpen(false)
 }
-function onDeleteEdge(edgeId: string) {
+async function onDeleteEdge(edgeId: string) {
   if (!canEdit.value) return
+  const edge=activeCase.value?.orchestration.edges.find(e=>e.id===edgeId)
+  if(!edge)return
+  const endpoints=[store.findNode(edge.source),store.findNode(edge.target)]
+  if(endpoints.some(n=>n?.part==='start'||n?.part==='stop')){
+    try{await ElMessageBox.confirm('断开后该采集范围不完整，重新连接前无法运行。','断开采集边界')}catch{return}
+  }
   store.removeEdge(edgeId)
 }
 function onMoveNodes(moves: Array<{ id: string; x: number; y: number }>) {
@@ -770,14 +822,14 @@ async function pasteClipboard() {
 async function deleteSelected() {
   if (!canEdit.value) return
   if (store.selectedEdgeId) {
-    store.removeEdge(store.selectedEdgeId)
+    await onDeleteEdge(store.selectedEdgeId)
     return
   }
   if (!store.selectedNodeIds.length) return
   const count = store.selectedNodeIds.length
-  if (count > 1) {
+  if (count > 1 || store.selectedNodeIds.some(id=>plan.value.groups.has(id))) {
     try {
-      await ElMessageBox.confirm(`确定删除选中的 ${count} 个节点及其相连连线吗？`, '删除节点', { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' })
+      await ElMessageBox.confirm(`确定删除选中的 ${count} 个节点及其相连连线吗？若涉及采集范围，请重新检查起止边界。`, '删除节点', { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' })
     } catch {
       return
     }
@@ -823,6 +875,7 @@ async function onNodeAction(payload: { action: string; nodeId: string }) {
     return
   }
   if (action === 'debug') {
+    if(node.mock_id)return ElMessage.warning('此节点已绑定 Mock，已阻止真实调试，请使用编排运行。')
     if (!canEdit.value) return
     store.selectedNodeIds = [nodeId]
     store.selectedEdgeId = null
@@ -848,6 +901,12 @@ function onDeleteEdgeDouble(edgeId: string) {
 function validateBeforeRun(mode: 'single' | 'batch'): string | null {
   const c = activeCase.value
   if (!c) return '当前没有活动用例'
+  if(plan.value.error){
+    libTab.value='parts'
+    if(plan.value.id)selectNode(plan.value.id,false,false)
+    store.setInspectorOpen(false)
+    return plan.value.error
+  }
   if (!store.envId) return '当前项目还没有测试环境，请先到「环境配置」创建环境'
   const ds = c.dataset || {}
   if ((ds.mode || 'static') === 'dynamic') {
@@ -874,7 +933,7 @@ function graphComponents(): { components: string[][]; mainIndex: number } {
   const c = activeCase.value
   if (!c) return { components: [], mainIndex: 0 }
   const nodes = (c.orchestration?.nodes || []).filter((n) => !n.disabled)
-  const ids = nodes.map((n) => n.id)
+  const ids = nodes.filter(n=>!n.part).map((n) => n.id)
   const adj: Record<string, Set<string>> = {}
   ids.forEach((id) => {
     adj[id] = new Set()
@@ -959,6 +1018,9 @@ async function chooseScope(scope: 'all' | 'main') {
 
 async function executeRun(mode: 'single' | 'batch', opts: any, scope: 'all' | 'main') {
   try {
+    if(activeCase.value?.orchestration.nodes.some(n=>n.mock_id)){
+      await ElMessageBox.confirm('本次包含 Mock 节点，未绑定模拟的其他接口仍会真实执行。模拟结果不会计入真实通过。','混合运行确认',{confirmButtonText:'确认运行'})
+    }
     const run = await store.runActiveCase(mode, {
       firstRowTrial: opts.firstRowTrial !== false,
       rowId: opts.rowId || undefined,
@@ -977,6 +1039,10 @@ async function executeRun(mode: 'single' | 'batch', opts: any, scope: 'all' | 'm
       }
       ElMessage.error(`运行失败：${run.summary?.failed_rows ?? run.failed_rows}/${run.summary?.total_rows ?? run.total_rows} 行失败；已定位到失败节点，请在运行日志与右侧证据中查看`)
     } else {
+      if(run.run_meta?.mock_scenes?.length){
+        ElMessage.info('Mock 模拟通过，未计入真实联调结果')
+        return
+      }
       const lit = run.summary?.reverse_lit_interfaces || []
       const passMsg = run.summary?.stop_trial_failed
         ? '首行试跑失败，未执行其余行'
@@ -1178,7 +1244,7 @@ html.dark .cur-sublabel { color: #5eead4; }
 html.dark .cur-warn { color: #fcd34d; background: rgba(180, 83, 9, 0.16); border-color: rgba(251, 191, 36, 0.3); }
 .cur-empty-text { font-size: 12px; color: var(--qa-muted); }
 .lib-tabs { display: flex; align-items: center; gap: 2px; padding: 6px 8px 0; border-bottom: 1px solid var(--qa-border); flex-shrink: 0; }
-.lib-tabs button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 31px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--qa-muted); font-size: 12px; font-weight: 600; cursor: pointer; }
+.lib-tabs button { white-space:nowrap;padding:0 2px;flex:1 1 auto; display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 31px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--qa-muted); font-size: 12px; font-weight: 600; cursor: pointer; }
 .lib-tabs button:hover { color: var(--qa-text); }
 .lib-tabs button.active { color: #4338ca; border-bottom-color: #4f46e5; }
 html.dark .lib-tabs button.active { color: #c7d2fe; border-bottom-color: #818cf8; }

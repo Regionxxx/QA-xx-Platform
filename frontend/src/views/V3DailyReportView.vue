@@ -1,6 +1,9 @@
 <template>
   <div class="daily-report">
-    <!-- Hero: title, summary, top actions -->
+    <details v-if="report?.simulations?.length" style="padding:12px;background:var(--qa-surface);border-radius:10px">
+      <summary>Mock · 项目各用例最近模拟记录（跨日期，不计入真实执行统计）</summary>
+      <p v-for="s in report.simulations" :key="s.run_id">#{{s.run_id}} · {{s.title}} · {{s.status}} · <span v-for="m in s.scenes" :key="m.name">{{m.name}} v{{m.version}}　</span></p>
+    </details>
     <section class="report-hero">
       <div class="hero-main">
         <div class="hero-kicker">
@@ -33,6 +36,7 @@
         </div>
       </div>
       <div class="hero-actions">
+        <el-button :disabled="!report||loading||!!error" @click="exportOpen=true">导出日报</el-button>
         <el-button plain :icon="InfoFilled" @click="caliberVisible = true">口径说明</el-button>
         <el-button type="primary" :icon="Refresh" :loading="loading" :disabled="!hasProject" @click="refreshReport">刷新</el-button>
       </div>
@@ -743,9 +747,22 @@
       </template>
     </el-dialog>
   </div>
+  <el-dialog v-model="exportOpen" width="min(540px,94vw)" title="导出测试日报" append-to-body>
+    <template v-if="report">
+      <strong>{{currentProjectName}} · {{report.date}}</strong>
+      <p>{{exportScope}} · 全部 {{caseRows.length}} 条结果 · 完成 {{completionRateText}}</p>
+      <p>包含日报概览、近七日趋势、模块统计、人员产出、用例及异常明细。排除跨日期 Mock 记录。历史日期不回填当前缺陷。</p>
+      <p v-if="!caseRows.length">当前范围无用例，仅导出统计及空表。</p>
+    </template>
+    <template #footer>
+      <el-button @click="exportDaily(true)" :disabled="loading||!!error">打印 / PDF</el-button>
+      <el-button @click="exportDaily(false)" type="primary" :loading="exporting" :disabled="loading||!!error">下载 Excel</el-button>
+    </template>
+  </el-dialog>
 </template>
 
 <script setup lang="ts">
+import {downloadBook,printReport,type Sheet} from '@/utils/dailyExport'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { Component, Ref } from 'vue'
 import { useRouter } from 'vue-router'
@@ -839,6 +856,10 @@ interface TrendReportPoint {
 }
 
 interface CaseReportRow {
+  last_action:string
+  action_type:string
+  owner:string
+  bugs:string[]
   id: string
   title: string
   module_id: string | null
@@ -860,6 +881,7 @@ interface ModuleOptionItem {
 }
 
 interface DailyReport {
+  simulations?: {case_id:string;title:string;run_id:number;status:string;scenes:{name:string;version:number}[]}[]
   date: string
   today: string
   timezone: string
@@ -1387,6 +1409,8 @@ function normalizeReport(raw: unknown): DailyReport {
         needs_retest: needsRetest,
         completed: rawCompleted && !needsRetest,
         actor: toText(item.actor),
+        last_action: toText(item.last_action), action_type: toText(item.action_type),
+        owner:toText(item.owner),bugs:toStringArray(item.bugs),
       }
     })
     .filter((item) => Boolean(item.id))
@@ -1425,6 +1449,7 @@ function normalizeReport(raw: unknown): DailyReport {
     today: toText(data.today),
     timezone: toText(data.timezone) || 'Asia/Shanghai',
     generated_at: toText(data.generated_at),
+    simulations: Array.isArray(data.simulations) ? data.simulations : [],
     metrics,
     status_distribution: distribution,
     incomplete_composition: incompleteComposition,
@@ -1573,6 +1598,31 @@ const teamTotals = computed<TeamTotals>(() => {
 })
 
 const teamPassRateText = computed(() => (teamTotals.value.executed > 0 ? formatRateText(teamTotals.value.passRate, teamTotals.value.executed) : '—'))
+const exportOpen=ref(false),exporting=ref(false)
+const exportScope=computed(()=> (moduleRows.value.find(m=>m.module_id===moduleFilter.value)?.path || moduleFilter.value || '全部模块')+' · '+(testerFilter.value||'全部人员'))
+async function exportDaily(print:boolean){
+ const r=report.value
+ if(!r||loading.value||error.value||exporting.value)return
+ const title='QA日报_'+currentProjectName.value+'_'+r.date
+ const head=['用例编号','标题','模块路径','优先级','状态','负责人','操作人','自动执行时间','人工标记时间','关联缺陷']
+ const paths=new Map(moduleRows.value.map(m=>[m.module_id,m.path]))
+ const detail=(c:CaseReportRow)=>[c.id,c.title,paths.get(c.module_id||'')||c.module_name,c.priority,c.display_status,c.owner,c.actor,c.action_type==='auto'?c.last_action:'',c.action_type==='manual'?c.last_action:'',c.bugs.join('、')]
+ const sheets:Sheet[]=[
+  ['日报概览',[['项目','日期','筛选','应测','已完成','未完成','完成率','新增完成','数据口径'],[currentProjectName.value,r.date,exportScope.value,r.metrics.total,r.metrics.completed,r.metrics.incomplete,completionRateText.value,r.metrics.newly_completed,'上海时间 · 排除模拟记录']]],
+  ['七日趋势',[['日期','应测','已完成','未完成','新增完成','完成率'],...r.trend.map(t=>[t.date,t.total,t.completed,t.incomplete,t.newly_completed,formatRateText(t.completion_rate,t.total)])]],
+  ['模块统计',[['模块','应测','完成','未完成','阻塞','完成率'],...moduleRows.value.map(m=>[m.path,m.total,m.completed,m.incomplete,m.blocked,formatRateText(m.completion_rate,m.total)])]],
+  ['人员产出',[['操作人','执行','通过','失败','阻塞','完成'],...r.testers.map(t=>[t.name,t.executed,t.passed,t.failed,t.blocked,t.completed])]],
+  ['异常与缺陷',[head,...r.cases.filter(c=>['failed','blocked','needs_retest'].includes(c.bucket)||c.bugs.length).map(detail)]],
+  ['用例明细',[head,...r.cases.map(detail)]]
+ ]
+ exporting.value=true
+ try{
+  if(print)printReport(title,sheets)
+  else await downloadBook(title,sheets)
+  exportOpen.value=false
+ }catch(e){ElMessage.error('导出失败，请确认浏览器允许弹窗和下载后重试')}
+ finally{exporting.value=false}
+}
 const trendHasData = computed(() => trendData.value.some((point) => point.total > 0 || point.completed > 0 || point.newly_completed > 0))
 
 const trendRangeText = computed(() => {

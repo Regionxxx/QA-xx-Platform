@@ -77,38 +77,24 @@
           </div>
         </div>
 
-        <div v-if="store.cases.length" class="filter-card">
+        <div class="scope-line">
+          <el-button @click="showFilters=!showFilters">{{showFilters?'收起筛选':'目录与筛选'}}</el-button>
+          <span>{{scopeLabel}} · {{filteredCases.length}} 条</span><el-button link @click="resetFilters">重置</el-button>
+        </div>
+        <div class="case-browser">
+        <div v-if="showFilters" class="filter-shade" @click="showFilters=false"></div>
+        <div v-show="showFilters" class="filter-card">
+          <details v-if="folders.length" class="business-legacy">
+            <summary>旧目录与模块对应预览</summary>
+            <p>原目录保留。需要调整时请编辑用例的业务模块。</p>
+            <p v-for="c in store.cases.filter(i=>i.folder_id)" :key="c.id">{{c.id}} · {{folderPath(folders,c.folder_id)}} → {{modulePath(c.module_id)||'未分配'}}</p>
+          </details>
+          <strong>筛选条件</strong>
           <div class="filter-left">
-            <el-input v-model="keyword" class="kw-input" clearable placeholder="搜索用例标题、TC ID、标签、描述…">
+            <el-input v-model="keyword" class="kw-input" clearable placeholder="搜索标题、编号、标签…">
               <template #prefix><el-icon><Search /></el-icon></template>
             </el-input>
-            <el-tree-select
-              v-model="moduleFilter"
-              class="filter-select module-select"
-              :data="moduleTreeData"
-              node-key="id"
-              :props="MODULE_TREE_PROPS"
-              :default-expanded-keys="defaultExpandedModuleKeys"
-              :current-node-key="moduleFilter || undefined"
-              :filter-node-method="filterModuleNode"
-              check-strictly
-              filterable
-              clearable
-              highlight-current
-              :expand-on-click-node="false"
-              :value-on-clear="''"
-              popper-class="module-tree-popper"
-              placeholder="全部模块"
-              title="按模块筛选：支持搜索模块名或路径，选父模块会包含其子模块用例"
-              aria-label="按模块筛选，支持搜索模块名或路径"
-            >
-              <template #default="{ data }">
-                <span class="module-tree-node" :title="moduleNodeTitle(data)">
-                  <span class="module-tree-name">{{ data.name }}</span>
-                  <span class="module-tree-count" :class="{ zero: !data.caseCount }">{{ data.caseCount }}</span>
-                </span>
-              </template>
-            </el-tree-select>
+            <CaseModuleTree :key="store.projectId||0" v-model="moduleFilter" v-model:bad-only="badOnly" :cases="matchedCases" @open="openDetail"/>
             <el-select v-model="statusFilter" class="filter-select status-select" clearable placeholder="全部状态">
               <el-option v-for="opt in STATUS_OPTIONS" :key="opt.value" :label="opt.label" :value="opt.value" />
             </el-select>
@@ -143,10 +129,12 @@
                 紧凑
               </button>
             </div>
-            <el-button v-if="hasActiveFilter" link type="primary" @click="resetFilters">清除筛选</el-button>
+            <el-button v-if="hasActiveFilter||badOnly" link type="primary" @click="resetFilters">清除筛选</el-button>
+            <el-button class="show-results" type="primary" @click="showFilters=false">查看 {{filteredCases.length}} 条结果</el-button>
           </div>
         </div>
 
+        <div class="case-results">
         <div v-if="selectedModuleNode && store.cases.length" class="module-scope">
           <span class="module-scope-icon"><el-icon><Folder /></el-icon></span>
           <span class="module-scope-text">已选模块：<b>{{ selectedModuleNode.path }}</b></span>
@@ -197,6 +185,8 @@
               @keydown.enter.self="openDetail(c)"
             >
               <div class="case-main">
+
+                <el-tag v-if="c.last_mock" size="small" type="warning">上次模拟 #{{c.last_mock.run_id}} · {{c.last_mock.status==='passed'?'通过':'失败'}}</el-tag>
                 <div class="case-title-row">
                   <span class="tc-id" :title="'用例编号：' + c.id">{{ c.id }}</span>
                   <span class="v3-prio" :class="priorityClass(c.priority)">{{ c.priority }}</span>
@@ -283,6 +273,7 @@
             />
           </div>
         </template>
+        </div></div>
       </template>
     </template>
 
@@ -328,6 +319,7 @@
               <el-option v-for="opt in moduleOptions" :key="opt.id" :label="opt.label" :value="opt.id" />
             </el-select>
           </el-form-item>
+          <el-form-item label="用例负责人"><el-input v-model="form.owner" placeholder="选填，未指定时保留为空" maxlength="60"/></el-form-item>
           <el-form-item label="优先级" prop="priority">
             <el-radio-group v-model="form.priority" class="prio-radio">
               <el-radio-button v-for="p in PRIORITIES" :key="p" :value="p">{{ p }}</el-radio-button>
@@ -438,7 +430,13 @@ import {
 
 const router = useRouter()
 const appStore = useAppStore()
+import CaseModuleTree from '@/components/v3/CaseModuleTree.vue'
+import {folderPath} from '@/utils/folders'
+const badOnly=ref(false)
+const showFilters = ref(window.innerWidth>900)
 const store = useV3WorkspaceStore()
+const folders = computed(()=>store.workspace?.folders||[])
+const scopeLabel = computed(()=>[badOnly.value?'仅异常':moduleFilter.value==='_none'?'未分配模块':'全部用例',keyword.value,selectedModuleNode.value?.path,(statusFilter.value?({not_started:'未开始',orchestrating:'编排中',failed:'失败',needs_retest:'需复测',auto_passed:'自动化通过',manual_passed:'人工通过',blocked:'阻塞'} as Record<string,string>)[statusFilter.value]:''),priorityFilter.value].filter(Boolean).join(' · '))
 
 const PRIORITIES = ['P0', 'P1', 'P2'] as const
 type PriorityValue = (typeof PRIORITIES)[number]
@@ -500,6 +498,7 @@ interface ModuleTreeNode {
 const MODULE_TREE_PROPS = { label: 'label', children: 'children' }
 
 interface CaseFormState {
+  owner:string
   title: string
   module_id: string
   priority: PriorityValue
@@ -514,6 +513,7 @@ function emptyForm(): CaseFormState {
   return {
     title: '',
     module_id: '',
+    owner:'',
     priority: 'P1',
     tags: [],
     description: '',
@@ -643,31 +643,9 @@ const selectedModuleNode = computed<ModuleTreeNode | null>(() => {
   return findModuleNode(moduleTreeData.value, moduleFilter.value)
 })
 
-// 模块树搜索：支持模块名、完整路径（含空格写法与紧凑写法，如「A / B」「A/B」）、模块 ID；多关键词空格分隔
-function filterModuleNode(value: unknown, data: Record<string, any>): boolean {
-  const kw = String(value || '').trim().toLowerCase()
-  if (!kw) return true
-  const name = String(data?.name || '').toLowerCase()
-  const path = String(data?.path || data?.label || '').toLowerCase()
-  const compactPath = path.replace(/\s*\/\s*/g, '/')
-  const hay = [name, path, compactPath, String(data?.id || '').toLowerCase()].join(' ')
-  return kw.split(/\s+/).every((token) => hay.includes(token))
-}
-
-function moduleNodeTitle(node: ModuleTreeNode): string {
-  const parts = [node.path]
-  if (node.children.length) {
-    parts.push('含子模块共 ' + node.caseCount + ' 条用例')
-    if (node.directCount !== node.caseCount) parts.push('直属 ' + node.directCount + ' 条')
-  } else {
-    parts.push('共 ' + node.caseCount + ' 条用例')
-  }
-  return parts.join(' · ')
-}
-
 function moduleScopeMeta(node: ModuleTreeNode): string {
   const scope = node.children.length ? '含子模块共 ' : '本模块共 '
-  return scope + node.caseCount + ' 条用例'
+  return scope + filteredCases.value.length + ' 条用例'
 }
 
 function clearModuleFilter() {
@@ -739,10 +717,9 @@ const stats = computed(() => {
   }
 })
 
-const filteredCases = computed<V3Case[]>(() => {
+const matchedCases = computed<V3Case[]>(() => {
   const kw = keyword.value.trim().toLowerCase()
-  const list = store.cases.filter((c) => {
-    if (moduleFilter.value && !isDescendantOf(c.module_id, moduleFilter.value)) return false
+  return store.cases.filter((c) => {
     if (statusFilter.value) {
       if (statusFilter.value === 'needs_retest') {
         if (!c.needs_retest) return false
@@ -769,7 +746,9 @@ const filteredCases = computed<V3Case[]>(() => {
     }
     return true
   })
-  const sorted = [...list]
+})
+const filteredCases = computed<V3Case[]>(() => {
+  const sorted = matchedCases.value.filter(c=>(!badOnly.value||!c.needs_retest&&['failed','blocked'].includes(c.status))&&(!moduleFilter.value||(moduleFilter.value==='_none'?!c.module_id:isDescendantOf(c.module_id,moduleFilter.value))))
   sorted.sort((a, b) => {
     if (sortBy.value === 'priority_asc') {
       const diff = priorityRank(a.priority) - priorityRank(b.priority)
@@ -806,7 +785,7 @@ const rangeStart = computed(() => (filteredCases.value.length ? (safePage.value 
 const rangeEnd = computed(() => Math.min(safePage.value * pageSize.value, filteredCases.value.length))
 
 // 关键词 / 模块 / 状态 / 优先级 / 排序变化 -> 自动回第 1 页（项目切换由 resetFilters 处理）。
-watch([keyword, moduleFilter, statusFilter, priorityFilter, sortBy], () => {
+watch([badOnly,keyword, moduleFilter, statusFilter, priorityFilter, sortBy], () => {
   currentPage.value = 1
 })
 
@@ -821,7 +800,20 @@ watch(
   () => appStore.currentProjectId,
   (pid, oldPid) => {
     if (pid !== oldPid) resetFilters()
-    void loadCases('initial')
+    void loadCases('initial').then(()=>{
+      const q=router.currentRoute.value.query
+      if(q.create==='1'){
+        moduleFilter.value=store.modules.find(m=>m.id===q.module)?.id||''
+        openCreateDialog()
+        void router.replace({path:'/test-cases'})
+      }else if(oldPid===undefined){
+        const saved=sessionStorage.getItem('qa:case-filter:'+pid)
+        if(saved){
+         const s=JSON.parse(saved)
+         keyword.value=s.keyword;moduleFilter.value=s.module;statusFilter.value=s.status;priorityFilter.value=s.priority;badOnly.value=s.bad
+        }
+      }
+    })
   },
   { immediate: true },
 )
@@ -858,6 +850,7 @@ async function loadCases(mode: 'initial' | 'refresh' | 'retry' = 'initial') {
 }
 
 function resetFilters() {
+  badOnly.value=false
   keyword.value = ''
   moduleFilter.value = ''
   statusFilter.value = ''
@@ -951,6 +944,7 @@ function lastRunMeta(c: V3Case): string {
 }
 
 function openDetail(c: V3Case) {
+  sessionStorage.setItem('qa:case-filter:'+store.projectId,JSON.stringify({keyword:keyword.value,module:moduleFilter.value,status:statusFilter.value,priority:priorityFilter.value,bad:badOnly.value}))
   void router.push({ path: '/test-cases/' + encodeURIComponent(c.id) })
 }
 
@@ -963,6 +957,7 @@ function openCreateDialog() {
   dialogMode.value = 'create'
   editingCaseId.value = ''
   Object.assign(form, emptyForm())
+  form.module_id=moduleFilter.value==='_none'?'':moduleFilter.value
   dialogError.value = ''
   dialogVisible.value = true
   void nextTick(() => {
@@ -979,6 +974,7 @@ function openEditDialog(c: V3Case) {
   Object.assign(form, {
     title: c.title || '',
     module_id: c.module_id || '',
+    owner:c.owner||'',
     priority,
     tags: [...(c.tags || [])],
     description: c.description || '',
@@ -1031,6 +1027,7 @@ async function submitForm() {
   const payload: Partial<V3Case> = {
     title: form.title.trim(),
     module_id: form.module_id || null,
+    owner:form.owner.trim(),
     priority: form.priority,
     tags: normalizeTags(form.tags),
     description: form.description.trim(),
@@ -1044,6 +1041,7 @@ async function submitForm() {
   try {
     if (isCreate) {
       const created = store.createCase(payload)
+
       createdId = created.id
       await store.saveNow()
       dialogVisible.value = false
@@ -2214,5 +2212,21 @@ html.dark .pager-card :deep(.el-pagination.is-background .btn-next:not(:disabled
   .dialog-footer {
     align-items: flex-start;
   }
+}
+.case-browser,.scope-line{display:flex;align-items:flex-start;gap:16px}
+.scope-line{align-items:center;font-size:13px;flex-wrap:wrap;margin:14px 0;color:var(--qa-muted)}
+.case-results{min-width:0;flex:1}
+.case-browser .filter-card{position:sticky;top:4px;flex:0 0 250px;padding:15px;max-height:calc(100vh - 94px);overflow:auto;font-size:13px;margin:0}
+.case-browser :is(.filter-card,.filter-left,.filter-right){display:flex;flex-direction:column;align-items:stretch;flex-wrap:nowrap;gap:12px}
+.case-browser :is(.filter-left,.filter-right,.kw-input,.filter-select,.module-select,.sort-select){width:100%;min-width:0;max-width:none;flex:none}
+.business-legacy{max-height:150px;overflow:auto;cursor:pointer;font-size:12px}.folder-caption{color:var(--qa-muted);font-size:12px;margin-bottom:5px}
+.show-results,.filter-shade{display:none}
+@media(max-width:1470px) and (min-width:721px){
+.case-results .case-card{grid-template-columns:minmax(0,1fr) 138px;grid-template-areas:'main actions' 'status run';gap:10px}
+}
+@media(max-width:900px){
+.case-browser .filter-card{position:fixed;inset:0 auto 0 0;width:min(320px,92vw);z-index:1910;max-height:100dvh;border-radius:0}
+.filter-shade{display:block;position:fixed;inset:0;background:#0f172a70;z-index:1909}
+.show-results{display:block}
 }
 </style>

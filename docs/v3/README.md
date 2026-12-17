@@ -1,5 +1,9 @@
 # V3 文档中心
 
+[产品开发日志](../08-product-development-log.md) · 从首版到 V3.3 的设计取舍、验证与待办
+
+[V3.3 操作与验证](v3.3/README.md) · [V3.2 预览归档](v3.2/README.md)
+
 首次使用请先看 [V3.1 体验指南](v3.1/README.md) 和 [从空库启动](v3.1/03-implementation-notes.md#从空库复现)。本文档记录本地验证结果，GitHub 发布状态以仓库为准。
 
 | 版本 | 初始用例 | 主要变化 | 阅读入口 |

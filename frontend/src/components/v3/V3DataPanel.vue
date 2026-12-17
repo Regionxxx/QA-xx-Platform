@@ -1,6 +1,7 @@
 <template>
   <section class="v3-data-panel" :class="'state-' + panelState">
     <div class="dp-head">
+      <el-tag v-if="latestRun?.run_meta?.mock_scenes?.length" type="warning" size="small" :title="JSON.stringify(latestRun.run_meta.mock_scenes)">Mock · 不计真实通过</el-tag>
       <div class="dp-tabs">
         <button type="button" class="dp-tab" :class="{ active: activeTab === 'data' }" @click="activeTab = 'data'; ensureExpanded()">
           <el-icon><Tickets /></el-icon> 数据驱动

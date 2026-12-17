@@ -29,6 +29,7 @@ from app.models.entities import (
     V3Run,
     V3Workspace,
 )
+from app.services.v3_components import validate_assets
 from app.services.v3_exec import (
     V3PreflightError,
     debug_interface,
@@ -94,7 +95,13 @@ def _iface_behavior(iface: Dict[str, Any]) -> str:
 
 
 def _orch_json(case: Dict[str, Any]) -> str:
-    return json.dumps(case.get("orchestration") or {}, sort_keys=True, ensure_ascii=False, default=str)
+    # Adding diagnostic links must not invalidate a real result.
+    flow = copy.deepcopy(case.get("orchestration") or {})
+    for node in flow.get("nodes", []):
+        node.pop("components", None)
+        if node.get("mock_id") is None:
+            node.pop("mock_id", None)
+    return json.dumps(flow, sort_keys=True, ensure_ascii=False, default=str)
 
 
 def _dataset_json(case: Dict[str, Any]) -> str:
@@ -316,13 +323,14 @@ def _normalize_on_save(
                 )
             case["status"] = old_status
         else:
-            if old_status == "not_started" and (case.get("orchestration") or {}).get("nodes") and status_now == "not_started":
+            if orch_changed and old_status == "not_started" and (case.get("orchestration") or {}).get("nodes") and status_now == "not_started":
                 status_now = "orchestrating"
             case["status"] = status_now
 
         case["needs_retest"] = needs_now
         case["status"] = case.get("status") or old_status
-        case["updated_at"] = now_iso
+        if case != old_case:
+            case["updated_at"] = now_iso
 
         if case["status"] != old_status or needs_now != old_needs:
             if needs_now and not old_needs:
@@ -341,6 +349,7 @@ def _normalize_on_save(
                 "source": "system",
                 "note": note,
             })
+    validate_assets(payload)
     return events, payload
 
 
@@ -509,6 +518,7 @@ async def run_v3_case(
             scope=scope,
             capture_logs=capture_logs,
             runtime_meta=runtime_meta,
+            scenes=validate_assets(payload),
         )
     except V3PreflightError as exc:
         detail = exc.message if not exc.details else exc.message + "：" + "；".join(exc.details)
@@ -577,6 +587,15 @@ async def run_v3_case(
     )
     db.add(run)
     await db.flush()
+
+    # Simulated runs remain available as evidence, never as real completion events.
+    if run_meta.get("mock_scenes"):
+        case["last_mock"] = {"run_id": run.id, "status": overall, "at": started.isoformat(),
+                             "scenes": run_meta["mock_scenes"]}
+        row.payload = payload
+        await db.commit()
+        await db.refresh(run)
+        return ok({"run": _serialize_run(run), "payload": payload, "case": case}, message="simulation finished")
 
     # Case state update
     old_needs_final = old_needs
@@ -734,6 +753,20 @@ async def get_v3_report(
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    from app.models.entities import WorkspaceCatalog
+    catalog = (await db.execute(select(WorkspaceCatalog).where(WorkspaceCatalog.project_id == project_id))).scalar_one_or_none()
+    codes = {}
+    if catalog and isinstance(catalog.payload, dict) and report["date"] == report["today"]:
+        for bug in catalog.payload.get("defects") or []:
+            evidence = bug.get("evidence") if isinstance(bug, dict) else None
+            if isinstance(evidence, dict) and evidence.get("v3CaseId") and bug.get("bugCode"):
+                codes.setdefault(str(evidence["v3CaseId"]), []).append(str(bug["bugCode"])[:80])
+    for item in report["cases"]:
+        item["bugs"] = codes.get(item["id"], [])
+    report["simulations"] = [
+        {"case_id": c["id"], "title": c["title"], **c["last_mock"]}
+        for c in payload.get("cases", []) if c.get("last_mock")
+    ]
     return ok(report)
 
 

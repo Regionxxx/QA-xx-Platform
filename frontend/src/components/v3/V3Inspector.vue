@@ -645,6 +645,7 @@ const nodeResult = computed<any | null>(() => {
 const resultRowIndex = computed(() => store.activeRunRowIndex)
 
 async function doDebug() {
+  if(node.value?.mock_id)return ElMessage.warning('当前节点启用 Mock，请使用编排运行，单接口真实调试已阻止。')
   if (!node.value) return
   try {
     activeTab.value = 'logic'

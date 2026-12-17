@@ -30,7 +30,7 @@
         />
         <path
           :d="edge.path"
-          class="edge-line"
+          class="edge-line" :stroke-dasharray="edge.diagnostic ? '6 5' : undefined"
           :class="{ selected: selectedEdgeId === edge.id, failed: edge.state === 'failed', passed: edge.state === 'passed', skipped: edge.state === 'skipped' }"
           :marker-end="'url(#v3-arrow-' + edge.state + ')'"
         />
@@ -44,7 +44,7 @@
       class="v3-node"
       :class="[
         'st-' + nodeDisplayStatus(node),
-        { selected: selectedNodeIds.includes(node.id), disabled: node.disabled, 'is-expected': isExpected(node), dragging: draggingIds.includes(node.id) },
+        { selected: selectedNodeIds.includes(node.id), disabled: node.disabled, tool:node.part, marked:scopeNodes?.has(node.id), 'is-expected': isExpected(node), dragging: draggingIds.includes(node.id) },
       ]"
       :data-node-id="node.id"
       :style="{ left: node.x + 'px', top: node.y + 'px', width: NODE_W + 'px', height: NODE_H + 'px' }"
@@ -53,8 +53,8 @@
       @contextmenu.stop.prevent="openMenuFromEvent($event, node)"
     >
       <div class="node-head">
-        <span class="v3-method" :class="'m-' + methodOf(node).toLowerCase()">{{ methodOf(node) }}</span>
-        <span class="node-op">{{ ifaceOf(node)?.op_name || '未绑定接口' }}</span>
+        <span class="v3-method" :class="'m-' + methodOf(node).toLowerCase()">{{ node.part ? (['start','stop'].includes(node.part)?'范围':'排查') : methodOf(node) }}</span>
+        <span class="node-op">{{ node.part ? parts[node.part] : ifaceOf(node)?.op_name || '未绑定接口' }}</span>
         <span class="node-state" :title="stateTitle(node)">
           <span class="state-dot"></span>
         </span>
@@ -62,13 +62,13 @@
           <el-icon><MoreFilled /></el-icon>
         </button>
       </div>
-      <div class="node-summary">{{ ifaceOf(node)?.summary || '未填写中文摘要' }}</div>
+      <div class="node-summary">{{ node.part ? (nodes.find(n=>edges.some(e=>(e.source===node.id&&e.target===n.id)||(e.target===node.id&&e.source===n.id)))?.alias || (node.part==='stop'?'从接口连入':'拖动右侧端口连接接口')) : ifaceOf(node)?.summary || '未填写中文摘要' }}</div>
       <div class="node-foot">
-        <span class="node-alias" :title="'节点别名：' + node.alias"><span class="nodes-prefix">nodes.</span>{{ node.alias }}</span>
+        <span class="node-alias" :title="'节点别名：' + node.alias"><template v-if="node.part">{{edges.some(e=>e.target===node.id||e.source===node.id)?'已连接':'待连接'}}</template><template v-else><span class="nodes-prefix">nodes.</span>{{ node.alias }}</template></span>
         <span v-if="isExpected(node)" class="node-expected">预期失败</span>
-        <span v-if="ifaceOf(node)?.debug_status !== 'debugged'" class="node-undebug" title="接口未调试或需重新调试；运行前会给出软警告">待调试</span>
+        <span v-if="!node.part && ifaceOf(node)?.debug_status !== 'debugged'" class="node-undebug" title="接口未调试或需重新调试；运行前会给出软警告">待调试</span>
       </div>
-      <span class="node-status-text" :class="'txt-' + nodeDisplayStatus(node)">{{ nodeStatusLabel(node) }}</span>
+      <span v-if="!node.part" class="node-status-text" :class="'txt-' + nodeDisplayStatus(node)">{{ nodeStatusLabel(node) }}</span>
 
       <span
         v-if="hasIncoming(node.id)"
@@ -78,19 +78,28 @@
         @click.stop
       ></span>
       <span
+        v-if="node.part!=='stop'"
         class="port port-out"
-        title="从这里拖到目标节点建立依赖"
+        :title="node.part?'拖到接口进行关联':'拖到下游接口或结束采集'"
         @pointerdown.stop="onPortPointerDown($event, node)"
         @click.stop
       ></span>
     </div>
 
+    <template v-for="n in nodes" :key="'parts-'+n.id">
+      <button v-if="n.components?.length||n.mock_id" type="button" class="linked-parts"
+        :style="{left:(n.x+6)+'px',top:(n.y+NODE_H+9)+'px',maxWidth:(NODE_W-12)+'px'}"
+        :title="n.components?.map(k=>parts[k]).join('、')" @click.stop="emit('parts',n.id)" @pointerdown.stop>
+        <b v-if="n.mock_id">Mock</b>
+        <span v-for="k in n.components" :key="k" :class="{solid:['start','stop'].includes(k)}">{{parts[k]}}</span>
+      </button>
+    </template>
     <div v-if="menu.visible" class="node-menu" :style="{ left: menu.x + 'px', top: menu.y + 'px' }" @click.stop>
       <div class="node-menu-title">{{ menuNode?.alias }}</div>
-      <button type="button" @click="runAction('debug')"><el-icon><Aim /></el-icon>调试此节点</button>
-      <button type="button" @click="runAction('docs')"><el-icon><Document /></el-icon>查看接口文档</button>
+      <button type="button" v-if="!menuNode?.part" @click="runAction('debug')"><el-icon><Aim /></el-icon>调试此节点</button>
+      <button type="button" v-if="!menuNode?.part" @click="runAction('docs')"><el-icon><Document /></el-icon>查看接口文档</button>
       <button type="button" @click="runAction('copy')"><el-icon><CopyDocument /></el-icon>复制节点</button>
-      <button type="button" @click="runAction('toggle-disable')"><el-icon><VideoPause /></el-icon>{{ menuNode?.disabled ? '启用节点' : '临时禁用节点' }}</button>
+      <button type="button" v-if="!menuNode?.part" @click="runAction('toggle-disable')"><el-icon><VideoPause /></el-icon>{{ menuNode?.disabled ? '启用节点' : '临时禁用节点' }}</button>
       <button type="button" class="danger" @click="runAction('delete')"><el-icon><Delete /></el-icon>删除节点</button>
     </div>
 
@@ -113,9 +122,11 @@ import {
   Aim, Close, CopyDocument, Delete, Document, MoreFilled, VideoPause,
 } from '@element-plus/icons-vue'
 import type { V3Edge, V3Interface, V3Node } from '@/stores/v3Workspace'
+import {parts} from '@/utils/nodeParts'
 import { NODE_STATUS_META, V3_NODE_H, V3_NODE_W, expectsFailure } from '@/utils/v3'
 
 const props = defineProps<{
+  scopeNodes?: Set<string>
   nodes: V3Node[]
   edges: V3Edge[]
   interfacesById: Record<string, V3Interface>
@@ -126,6 +137,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
+  (e:'parts', id:string):void
   (e: 'select-node', payload: { id: string; additive: boolean }): void
   (e: 'select-edge', id: string): void
   (e: 'move-nodes', moves: Array<{ id: string; x: number; y: number }>): void
@@ -173,6 +185,7 @@ function stateTitle(node: V3Node): string {
 }
 
 interface EdgeRender {
+  diagnostic?: boolean
   id: string
   path: string
   state: 'default' | 'passed' | 'failed' | 'skipped'
@@ -201,7 +214,7 @@ const edgeRenders = computed<EdgeRender[]>(() => {
       if (sStatus === 'passed') state = 'passed'
       if (sStatus === 'failed' || tStatus === 'failed') state = 'failed'
       if (sStatus === 'skipped') state = 'skipped'
-      return { id: e.id, path, state, midpoint: { x: (sx + tx) / 2, y: (sy + ty) / 2 } }
+      return { id: e.id, path, state, diagnostic: !!s.part && s.part!=='start', midpoint: { x: (sx + tx) / 2, y: (sy + ty) / 2 } }
     })
 })
 
@@ -681,4 +694,11 @@ html.dark .node-menu button:hover { background: #1e293b; color: #c7d2fe; }
 .node-menu button.danger { color: #dc2626; }
 .node-menu button.danger:hover { background: #fef2f2; }
 html.dark .node-menu button.danger:hover { background: rgba(185, 28, 28, 0.2); }
+.linked-parts{position:absolute;z-index:6;background:var(--qa-surface);color:var(--el-color-primary);font-size:11px;cursor:pointer;display:flex;gap:4px;flex-wrap:wrap;border:none;padding:0}
+.linked-parts span,.linked-parts b{border:1px dashed currentColor;border-radius:5px;position:relative;padding:2px 4px}
+.linked-parts span:before,.linked-parts b:before{content:'';position:absolute;left:50%;bottom:100%;height:10px;border-left:1px dashed currentColor}
+.linked-parts .solid,.linked-parts b,.linked-parts .solid:before,.linked-parts b:before{border-style:solid}
+.linked-parts b{color:var(--el-color-warning)}
+.v3-node.tool .v3-method{background:var(--el-color-primary-light-9);color:var(--el-color-primary)}
+.v3-node.marked{outline:2px solid var(--el-color-primary);outline-offset:3px}
 </style>

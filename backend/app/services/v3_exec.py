@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+from app.services.v3_components import scoped_nodes, simulate, project_flow
 import random
+from threading import Lock
 import re
 import time
 import uuid
@@ -224,7 +226,17 @@ def _log_header_value(headers: Any, name: str) -> str:
     return ""
 
 
+_LOG_MAX_BYTES = 2 * 1024 * 1024
+_LOG_PROCESS_BYTES = 32 * 1024 * 1024
+_LOG_SECONDS = 300
+
+
 class _RunLogCollector:
+    _lock = Lock()
+    reserved = 0
+    active = 0
+    scope = None
+    row_index = None
     """Best-effort structured execution-log buffer for one run_orchestration call.
 
     Logging must never break execution: public helpers swallow their own exceptions.
@@ -239,6 +251,29 @@ class _RunLogCollector:
         self.events: List[Dict[str, Any]] = []
         self._secrets: Set[str] = set()
         self._truncated = False
+        self.used = 0
+        self.open = self.capture
+        if self.open:
+            with self._lock:
+                type(self).active += 1
+
+    def close(self):
+        with self._lock:
+            if self.open:
+                type(self).reserved -= self.used
+                type(self).active -= 1
+                self.open = False
+        self.capture = False
+        self._secrets.clear()
+        self.events.clear()
+
+    def truncate(self, reason):
+        if self._truncated:
+            return
+        self._truncated = True
+        self.capture = False
+        self.events.append(dict(ts=_now_iso(), offset_ms=round((time.perf_counter()-self.started)*1000, 2),
+                                level="warn", phase="run", message=reason + "，后续日志已省略"))
 
     def add_secrets(self, data: Any, _depth: int = 0, _under_secret: bool = False) -> None:
         if not self.capture or _depth > 6:
@@ -271,6 +306,8 @@ class _RunLogCollector:
                 candidates.append(raw.split(None, 1)[1].strip())
             for item in candidates:
                 if len(item) >= 4:
+                    if len(self._secrets) >= 512 or len(item) > 8192:
+                        return self.truncate("脱敏缓冲达到上限")
                     self._secrets.add(item)
         except Exception:
             pass
@@ -308,18 +345,13 @@ class _RunLogCollector:
     ) -> None:
         if not self.capture:
             return
+        if node_id and self.scope is not None and node_id not in self.scope:
+            return
         try:
             if len(self.events) >= _LOG_MAX_EVENTS:
-                if not self._truncated:
-                    self._truncated = True
-                    self.events.append({
-                        "ts": _now_iso(),
-                        "offset_ms": round((time.perf_counter() - self.started) * 1000, 2),
-                        "level": "warn",
-                        "phase": "run",
-                        "message": f"日志条数达到上限 {_LOG_MAX_EVENTS}，后续日志已省略",
-                    })
-                return
+                return self.truncate(f"日志条数达到上限 {_LOG_MAX_EVENTS}")
+            if time.perf_counter() - self.started >= _LOG_SECONDS:
+                return self.truncate("采集时间达到上限")
             event: Dict[str, Any] = {
                 "ts": _now_iso(),
                 "offset_ms": round((time.perf_counter() - self.started) * 1000, 2),
@@ -327,6 +359,8 @@ class _RunLogCollector:
                 "phase": phase,
                 "message": self._scrub_text(_clip_log_text(message, 600)),
             }
+            if self.row_index is not None:
+                event["row_index"] = self.row_index
             if node_id is not None:
                 event["node_id"] = str(node_id)
             if alias is not None:
@@ -338,6 +372,12 @@ class _RunLogCollector:
                     pass
             if detail is not None:
                 event["detail"] = self._scrub_value(_mask_log_value(detail))
+            size = len(json.dumps(event, ensure_ascii=False).encode("utf-8"))
+            with self._lock:
+                if self.used + size > _LOG_MAX_BYTES or type(self).reserved + size > _LOG_PROCESS_BYTES:
+                    return self.truncate("日志容量达到上限")
+                type(self).reserved += size
+                self.used += size
             self.events.append(event)
         except Exception:
             pass
@@ -914,6 +954,7 @@ async def _execute_node_once(
     outputs_by_alias: Dict[str, Dict[str, Any]],
     *,
     collector: Optional["_RunLogCollector"] = None,
+    scene: Optional[dict] = None,
 ) -> Dict[str, Any]:
     """Execute one node with configured delay + assertion polling retries."""
     cfg = effective_node_config(node, interface)
@@ -1003,9 +1044,13 @@ async def _execute_node_once(
                         "body_type": rendered["body_type"],
                     },
                 )
-                response = await _do_http_request(
-                    rendered["method"], url, headers, rendered["query"], rendered["body"], rendered["body_type"]
-                )
+                if scene:
+                    _emit("info", "mock", f"Mock · {scene['name']} v{scene['version']} · 未发送真实请求", attempt=attempt_no + 1)
+                    response = await simulate(scene)
+                else:
+                    response = await _do_http_request(
+                        rendered["method"], url, headers, rendered["query"], rendered["body"], rendered["body_type"]
+                    )
                 final_response = response
                 if collector is not None:
                     collector.add_secrets(response.get("json"))
@@ -1219,6 +1264,7 @@ async def run_orchestration(
     scope: str = "all",
     capture_logs: bool = True,
     runtime_meta: Optional[Dict[str, Any]] = None,
+    scenes: Optional[dict] = None,
 ) -> Dict[str, Any]:
     """Execute a case orchestration for one or more dataset rows.
 
@@ -1238,312 +1284,341 @@ async def run_orchestration(
     capture = bool(capture_logs)
     collector = _RunLogCollector(capture=capture, trace_id=trace_id, started=started)
     try:
-        collector.add_secrets(env_headers(env))
-        raw_vars = env.get("variables") if isinstance(env, dict) else getattr(env, "variables", None)
-        collector.add_secrets(raw_vars or {})
-    except Exception:
-        pass
-    collector.emit(
-        "info",
-        "run",
-        f"运行开始：{case.get('title') or case.get('id') or '未命名用例'} · 环境 {env_display_name or '-'} · 模式 {mode} · trace_id {trace_id} · 操作人 {actor_name}",
-        detail={
+        try:
+            collector.add_secrets(env_headers(env))
+            raw_vars = env.get("variables") if isinstance(env, dict) else getattr(env, "variables", None)
+            collector.add_secrets(raw_vars or {})
+        except Exception:
+            pass
+        collector.emit(
+            "info",
+            "run",
+            f"运行开始：{case.get('title') or case.get('id') or '未命名用例'} · 环境 {env_display_name or '-'} · 模式 {mode} · trace_id {trace_id} · 操作人 {actor_name}",
+            detail={
+                "trace_id": trace_id,
+                "actor_id": actor_id,
+                "actor_name": actor_name,
+                "trigger": trigger,
+                "env_name": env_display_name,
+                "base_url": _mask_log_url(env_display_url),
+                "mode": mode,
+                "case_id": case.get("id"),
+                "case_title": case.get("title"),
+                "scope": scope,
+                "first_row_trial": bool(first_row_trial and mode == "batch"),
+                "row_id": row_id,
+            },
+        )
+        interfaces_by_id = {i["id"]: i for i in interfaces}
+        graph = _build_run_graph(project_flow(case), interfaces_by_id, scope=scope)
+        collector.scope = scoped_nodes(graph)
+        mock_nodes = {}
+        for node in graph["runnable"]:
+            if node.get("mock_id") is not None:
+                scene = (scenes or {}).get(node["mock_id"])
+                if not scene or scene["interface_id"] != node["interface_id"]:
+                    raise V3PreflightError("Mock 场景不可用，已停止运行")
+                mock_nodes[node["id"]] = scene
+        rows, snapshot, source_mode = await resolve_run_rows(case, mode=mode, row_id=row_id)
+
+        # Preflight data-field validation for runnable nodes (frontend mirrors this)
+        required_fields: Set[str] = set()
+        for n in graph["runnable"]:
+            required_fields.update(collect_data_fields(n, graph["ifaces"].get(n.get("interface_id"))))
+        env_ctx = env_to_context(env)
+        missing_report: List[str] = []
+        for idx, row in enumerate(rows):
+            missing = sorted(f for f in required_fields if f not in (row.get("values") or {}))
+            if missing:
+                missing_report.append(f"第 {idx + 1} 行缺少字段: {', '.join(missing)}")
+        if missing_report:
+            raise V3PreflightError("数据行缺少节点所需字段", missing_report)
+
+        # Resolve dynamic functions once per row (cached across all nodes in the row)
+        resolved_rows: List[Dict[str, Any]] = []
+        for idx, row in enumerate(rows):
+            resolved = render_data_row(row.get("values") or {}, env_ctx)
+            resolved_rows.append({**row, "resolved_values": resolved})
+
+        collector.emit(
+            "info",
+            "run",
+            f"数据准备完成：共 {len(resolved_rows)} 行 · 来源 {source_mode}",
+            detail={
+                "total_rows": len(resolved_rows),
+                "planned_rows": len(resolved_rows),
+                "source_mode": source_mode,
+                "mode": mode,
+            },
+        )
+
+        async def run_one_row(row: Dict[str, Any], row_index: int, total_rows: int) -> Dict[str, Any]:
+            row_started = time.perf_counter()
+            collector.row_index = row_index
+            resolved = row["resolved_values"]
+            row_label = row.get("label") or f"第 {row_index} 行"
+            collector.add_secrets(resolved)
+            collector.emit(
+                "info",
+                "row",
+                f"开始执行第 {row_index}/{total_rows} 行「{row_label}」",
+                detail={
+                    "row_index": row_index,
+                    "row_label": row_label,
+                    "row_id": row.get("id"),
+                    "total_rows": total_rows,
+                },
+            )
+            outputs_by_alias: Dict[str, Dict[str, Any]] = {}
+            results_by_node: Dict[str, Dict[str, Any]] = {}
+            indeg = {nid: len(graph["in_edges"][nid]) for nid in graph["runnable_ids"]}
+            ready = [n["id"] for n in graph["runnable"] if indeg[n["id"]] == 0]
+            running: Dict[asyncio.Task, str] = {}
+            node_by_id = graph["node_by_id"]
+
+            async def run_node(nid: str) -> Dict[str, Any]:
+                node = node_by_id[nid]
+                iface = graph["ifaces"].get(node.get("interface_id"))
+                scene = mock_nodes.get(nid)
+                res = await _execute_node_once(node, iface, env, env_ctx, resolved, outputs_by_alias,
+                                               collector=collector, scene=scene)
+                if scene:
+                    res["mock"] = {k: scene[k] for k in ("id", "name", "version")}
+                if res["status"] == "passed":
+                    alias = res["alias"]
+                    outputs_by_alias[alias] = dict(res.get("_raw_extracted") or {})
+                return res
+
+            def schedule(nid: str) -> None:
+                task = asyncio.create_task(run_node(nid))
+                running[task] = nid
+
+            for nid in ready:
+                schedule(nid)
+            try:
+                while running:
+                    done, _ = await asyncio.wait(list(running.keys()), return_when=asyncio.FIRST_COMPLETED)
+                    for task in done:
+                        nid = running.pop(task)
+                        try:
+                            res = task.result()
+                        except Exception as exc:  # defensive: unexpected engine error per node
+                            node = node_by_id[nid]
+                            res = _skip_result(node, graph["ifaces"].get(node.get("interface_id")), f"执行异常: {exc}")
+                            res["status"] = "failed"
+                            res["error"] = str(exc)
+                            collector.emit(
+                                "error",
+                                "error",
+                                f"节点执行异常：{node.get('alias') or nid} · {_clip_log_text(exc, 200)}",
+                                node_id=nid,
+                                alias=node.get("alias"),
+                                detail={"error_type": type(exc).__name__, "error": _clip_log_text(exc, 500)},
+                            )
+                        raw = res.pop("_raw_extracted", None)
+                        results_by_node[nid] = res
+                        if res["status"] == "passed":
+                            for nxt in graph["out_edges"].get(nid, []):
+                                indeg[nxt] -= 1
+                                if indeg[nxt] == 0:
+                                    schedule(nxt)
+                        # failed nodes intentionally do not decrement indegrees: descendants remain unscheduled/skipped
+
+                # Unexecuted runnable nodes were blocked by failed upstream nodes -> skipped
+                skip_reason = "上游节点失败，跳过"
+                for n in graph["runnable"]:
+                    if n["id"] not in results_by_node:
+                        results_by_node[n["id"]] = _skip_result(n, graph["ifaces"].get(n.get("interface_id")), skip_reason)
+                        collector.emit(
+                            "warn",
+                            "node",
+                            f"节点跳过：{n.get('alias') or n['id']} · {skip_reason}",
+                            node_id=n["id"],
+                            alias=n.get("alias"),
+                            detail={"status": "skipped", "reason": skip_reason},
+                        )
+            finally:
+                for task in running:
+                    task.cancel()
+                if running:
+                    await asyncio.gather(*running, return_exceptions=True)
+
+            # Nodes skipped by disabled upstream / isolated scope / disabled node itself
+            for n in graph["disabled_in_scope"]:
+                if n["id"] in results_by_node:
+                    continue
+                skip_reason = "节点被临时禁用，不执行"
+                results_by_node[n["id"]] = _skip_result(n, graph["ifaces"].get(n.get("interface_id")), skip_reason)
+                collector.emit("info", "node", f"节点跳过：{n.get('alias') or n['id']} · {skip_reason}", node_id=n["id"], alias=n.get("alias"), detail={"status": "skipped", "reason": skip_reason})
+            for n in graph["skipped_by_disable"]:
+                if n["id"] in results_by_node:
+                    continue
+                skip_reason = "上游节点被禁用，跳过"
+                results_by_node[n["id"]] = _skip_result(n, graph["ifaces"].get(n.get("interface_id")), skip_reason)
+                collector.emit("info", "node", f"节点跳过：{n.get('alias') or n['id']} · {skip_reason}", node_id=n["id"], alias=n.get("alias"), detail={"status": "skipped", "reason": skip_reason})
+            for n in graph["skipped_outside"]:
+                if n["id"] in results_by_node:
+                    continue
+                skip_reason = "仅运行主链路，已忽略"
+                results_by_node[n["id"]] = _skip_result(n, graph["ifaces"].get(n.get("interface_id")), skip_reason)
+                collector.emit("info", "node", f"节点跳过：{n.get('alias') or n['id']} · {skip_reason}", node_id=n["id"], alias=n.get("alias"), detail={"status": "skipped", "reason": skip_reason})
+
+            ordered_results = [results_by_node[n["id"]] for n in graph["nodes"] if n["id"] in results_by_node]
+            passed_nodes = sum(1 for r in ordered_results if r["status"] == "passed")
+            failed_nodes = sum(1 for r in ordered_results if r["status"] == "failed")
+            skipped_nodes = sum(1 for r in ordered_results if r["status"] == "skipped")
+            row_status = "passed" if failed_nodes == 0 and passed_nodes > 0 else "failed"
+            row_duration_ms = round((time.perf_counter() - row_started) * 1000, 2)
+            collector.emit(
+                "info" if row_status == "passed" else "error",
+                "row",
+                f"第 {row_index} 行执行{'通过' if row_status == 'passed' else '失败'}：通过 {passed_nodes} / 失败 {failed_nodes} / 跳过 {skipped_nodes} · {row_duration_ms}ms",
+                detail={
+                    "row_index": row_index,
+                    "status": row_status,
+                    "passed_nodes": passed_nodes,
+                    "failed_nodes": failed_nodes,
+                    "skipped_nodes": skipped_nodes,
+                    "duration_ms": row_duration_ms,
+                },
+            )
+            return {
+                "row_index": row_index,
+                "row_id": row.get("id"),
+                "row_label": row.get("label") or f"第 {row_index} 行",
+                "resolved_data": resolved,
+                "source_values": row.get("values") or {},
+                "status": row_status,
+                "passed_nodes": passed_nodes,
+                "failed_nodes": failed_nodes,
+                "skipped_nodes": skipped_nodes,
+                "node_results": ordered_results,
+                "duration_ms": row_duration_ms,
+                "first_row_trial": bool(first_row_trial and mode == "batch"),
+            }
+
+        row_results: List[Dict[str, Any]] = []
+        stopped_after_trial = False
+        if mode == "batch" and first_row_trial and len(resolved_rows) > 1:
+            first = await run_one_row(resolved_rows[0], 1, len(resolved_rows))
+            row_results.append(first)
+            if first["status"] == "passed":
+                for idx, row in enumerate(resolved_rows[1:], start=2):
+                    row_results.append(await run_one_row(row, idx, len(resolved_rows)))
+            else:
+                stopped_after_trial = True
+        else:
+            for idx, row in enumerate(resolved_rows, start=1):
+                row_results.append(await run_one_row(row, idx, len(resolved_rows)))
+
+        if stopped_after_trial:
+            collector.emit(
+                "warn",
+                "run",
+                f"首行试跑失败，停止执行其余 {len(resolved_rows) - len(row_results)} 行",
+                detail={"planned_rows": len(resolved_rows), "executed_rows": len(row_results), "stop_trial_failed": True},
+            )
+
+        passed_rows = sum(1 for r in row_results if r["status"] == "passed")
+        failed_rows = sum(1 for r in row_results if r["status"] == "failed")
+        total_rows = len(row_results)
+        overall = "passed" if failed_rows == 0 and passed_rows > 0 else "failed"
+        duration_ms = round((time.perf_counter() - started) * 1000, 2)
+        finished_iso = _now_iso()
+
+        collector.row_index = None
+        # Interfaces that were actually executed successfully (reverse light-up candidates)
+        passed_interfaces: Set[str] = set()
+        executed_interfaces: Set[str] = set()
+        for rr in row_results:
+            for nr in rr["node_results"]:
+                if nr.get("interface_id"):
+                    executed_interfaces.add(nr["interface_id"])
+                    if nr.get("status") == "passed":
+                        passed_interfaces.add(nr["interface_id"])
+
+        snapshot_final = snapshot if snapshot else [
+            {"row_index": idx + 1, "label": rr["row_label"], "values": rr["resolved_data"]}
+            for idx, rr in enumerate(row_results)
+        ]
+        summary = {
+            "mode": mode,
+            "status": overall,
+            "total_rows": total_rows,
+            "planned_rows": len(resolved_rows),
+            "passed_rows": passed_rows,
+            "failed_rows": failed_rows,
+            "stop_trial_failed": stopped_after_trial,
+            "first_row_trial": bool(first_row_trial and mode == "batch"),
+            "duration_ms": duration_ms,
+            "source_mode": source_mode,
+            "skipped_nodes": sum(r["skipped_nodes"] for r in row_results),
+            "passed_nodes": sum(r["passed_nodes"] for r in row_results),
+            "failed_nodes": sum(r["failed_nodes"] for r in row_results),
+            "required_data_fields": sorted(required_fields),
+            "row_count_planned": len(resolved_rows),
+        }
+        collector.emit(
+            "info" if overall == "passed" else "error",
+            "complete",
+            (
+                f"运行完成：通过 · {passed_rows}/{total_rows} 行 · 耗时 {duration_ms}ms · trace_id {trace_id}"
+                if overall == "passed"
+                else f"运行结束：失败 · 通过 {passed_rows}/{total_rows} 行 · 失败节点 {summary['failed_nodes']} · 耗时 {duration_ms}ms · trace_id {trace_id}"
+            ),
+            detail={
+                "status": overall,
+                "mode": mode,
+                "total_rows": total_rows,
+                "passed_rows": passed_rows,
+                "failed_rows": failed_rows,
+                "passed_nodes": summary["passed_nodes"],
+                "failed_nodes": summary["failed_nodes"],
+                "skipped_nodes": summary["skipped_nodes"],
+                "duration_ms": duration_ms,
+                "trace_id": trace_id,
+                "stop_trial_failed": stopped_after_trial,
+            },
+        )
+        run_meta = {
             "trace_id": trace_id,
             "actor_id": actor_id,
             "actor_name": actor_name,
             "trigger": trigger,
             "env_name": env_display_name,
-            "base_url": _mask_log_url(env_display_url),
+            "base_url": env_display_url,
             "mode": mode,
-            "case_id": case.get("id"),
-            "case_title": case.get("title"),
-            "scope": scope,
-            "first_row_trial": bool(first_row_trial and mode == "batch"),
-            "row_id": row_id,
-        },
-    )
-    interfaces_by_id = {i["id"]: i for i in interfaces}
-    graph = _build_run_graph(case, interfaces_by_id, scope=scope)
-    rows, snapshot, source_mode = await resolve_run_rows(case, mode=mode, row_id=row_id)
-
-    # Preflight data-field validation for runnable nodes (frontend mirrors this)
-    required_fields: Set[str] = set()
-    for n in graph["runnable"]:
-        required_fields.update(collect_data_fields(n, graph["ifaces"].get(n.get("interface_id"))))
-    env_ctx = env_to_context(env)
-    missing_report: List[str] = []
-    for idx, row in enumerate(rows):
-        missing = sorted(f for f in required_fields if f not in (row.get("values") or {}))
-        if missing:
-            missing_report.append(f"第 {idx + 1} 行缺少字段: {', '.join(missing)}")
-    if missing_report:
-        raise V3PreflightError("数据行缺少节点所需字段", missing_report)
-
-    # Resolve dynamic functions once per row (cached across all nodes in the row)
-    resolved_rows: List[Dict[str, Any]] = []
-    for idx, row in enumerate(rows):
-        resolved = render_data_row(row.get("values") or {}, env_ctx)
-        resolved_rows.append({**row, "resolved_values": resolved})
-
-    collector.emit(
-        "info",
-        "run",
-        f"数据准备完成：共 {len(resolved_rows)} 行 · 来源 {source_mode}",
-        detail={
-            "total_rows": len(resolved_rows),
-            "planned_rows": len(resolved_rows),
-            "source_mode": source_mode,
-            "mode": mode,
-        },
-    )
-
-    async def run_one_row(row: Dict[str, Any], row_index: int, total_rows: int) -> Dict[str, Any]:
-        row_started = time.perf_counter()
-        resolved = row["resolved_values"]
-        row_label = row.get("label") or f"第 {row_index} 行"
-        collector.add_secrets(resolved)
-        collector.emit(
-            "info",
-            "row",
-            f"开始执行第 {row_index}/{total_rows} 行「{row_label}」",
-            detail={
-                "row_index": row_index,
-                "row_label": row_label,
-                "row_id": row.get("id"),
-                "total_rows": total_rows,
-            },
-        )
-        outputs_by_alias: Dict[str, Dict[str, Any]] = {}
-        results_by_node: Dict[str, Dict[str, Any]] = {}
-        indeg = {nid: len(graph["in_edges"][nid]) for nid in graph["runnable_ids"]}
-        ready = [n["id"] for n in graph["runnable"] if indeg[n["id"]] == 0]
-        running: Dict[asyncio.Task, str] = {}
-        node_by_id = graph["node_by_id"]
-
-        async def run_node(nid: str) -> Dict[str, Any]:
-            node = node_by_id[nid]
-            iface = graph["ifaces"].get(node.get("interface_id"))
-            res = await _execute_node_once(node, iface, env, env_ctx, resolved, outputs_by_alias, collector=collector)
-            if res["status"] == "passed":
-                alias = res["alias"]
-                outputs_by_alias[alias] = dict(res.get("_raw_extracted") or {})
-            return res
-
-        def schedule(nid: str) -> None:
-            task = asyncio.create_task(run_node(nid))
-            running[task] = nid
-
-        for nid in ready:
-            schedule(nid)
-        while running:
-            done, _ = await asyncio.wait(list(running.keys()), return_when=asyncio.FIRST_COMPLETED)
-            for task in done:
-                nid = running.pop(task)
-                try:
-                    res = task.result()
-                except Exception as exc:  # defensive: unexpected engine error per node
-                    node = node_by_id[nid]
-                    res = _skip_result(node, graph["ifaces"].get(node.get("interface_id")), f"执行异常: {exc}")
-                    res["status"] = "failed"
-                    res["error"] = str(exc)
-                    collector.emit(
-                        "error",
-                        "error",
-                        f"节点执行异常：{node.get('alias') or nid} · {_clip_log_text(exc, 200)}",
-                        node_id=nid,
-                        alias=node.get("alias"),
-                        detail={"error_type": type(exc).__name__, "error": _clip_log_text(exc, 500)},
-                    )
-                raw = res.pop("_raw_extracted", None)
-                results_by_node[nid] = res
-                if res["status"] == "passed":
-                    for nxt in graph["out_edges"].get(nid, []):
-                        indeg[nxt] -= 1
-                        if indeg[nxt] == 0:
-                            schedule(nxt)
-                # failed nodes intentionally do not decrement indegrees: descendants remain unscheduled/skipped
-
-        # Unexecuted runnable nodes were blocked by failed upstream nodes -> skipped
-        skip_reason = "上游节点失败，跳过"
-        for n in graph["runnable"]:
-            if n["id"] not in results_by_node:
-                results_by_node[n["id"]] = _skip_result(n, graph["ifaces"].get(n.get("interface_id")), skip_reason)
-                collector.emit(
-                    "warn",
-                    "node",
-                    f"节点跳过：{n.get('alias') or n['id']} · {skip_reason}",
-                    node_id=n["id"],
-                    alias=n.get("alias"),
-                    detail={"status": "skipped", "reason": skip_reason},
-                )
-        # Nodes skipped by disabled upstream / isolated scope / disabled node itself
-        for n in graph["disabled_in_scope"]:
-            if n["id"] in results_by_node:
-                continue
-            skip_reason = "节点被临时禁用，不执行"
-            results_by_node[n["id"]] = _skip_result(n, graph["ifaces"].get(n.get("interface_id")), skip_reason)
-            collector.emit("info", "node", f"节点跳过：{n.get('alias') or n['id']} · {skip_reason}", node_id=n["id"], alias=n.get("alias"), detail={"status": "skipped", "reason": skip_reason})
-        for n in graph["skipped_by_disable"]:
-            if n["id"] in results_by_node:
-                continue
-            skip_reason = "上游节点被禁用，跳过"
-            results_by_node[n["id"]] = _skip_result(n, graph["ifaces"].get(n.get("interface_id")), skip_reason)
-            collector.emit("info", "node", f"节点跳过：{n.get('alias') or n['id']} · {skip_reason}", node_id=n["id"], alias=n.get("alias"), detail={"status": "skipped", "reason": skip_reason})
-        for n in graph["skipped_outside"]:
-            if n["id"] in results_by_node:
-                continue
-            skip_reason = "仅运行主链路，已忽略"
-            results_by_node[n["id"]] = _skip_result(n, graph["ifaces"].get(n.get("interface_id")), skip_reason)
-            collector.emit("info", "node", f"节点跳过：{n.get('alias') or n['id']} · {skip_reason}", node_id=n["id"], alias=n.get("alias"), detail={"status": "skipped", "reason": skip_reason})
-
-        ordered_results = [results_by_node[n["id"]] for n in graph["nodes"] if n["id"] in results_by_node]
-        passed_nodes = sum(1 for r in ordered_results if r["status"] == "passed")
-        failed_nodes = sum(1 for r in ordered_results if r["status"] == "failed")
-        skipped_nodes = sum(1 for r in ordered_results if r["status"] == "skipped")
-        row_status = "passed" if failed_nodes == 0 and passed_nodes > 0 else "failed"
-        row_duration_ms = round((time.perf_counter() - row_started) * 1000, 2)
-        collector.emit(
-            "info" if row_status == "passed" else "error",
-            "row",
-            f"第 {row_index} 行执行{'通过' if row_status == 'passed' else '失败'}：通过 {passed_nodes} / 失败 {failed_nodes} / 跳过 {skipped_nodes} · {row_duration_ms}ms",
-            detail={
-                "row_index": row_index,
-                "status": row_status,
-                "passed_nodes": passed_nodes,
-                "failed_nodes": failed_nodes,
-                "skipped_nodes": skipped_nodes,
-                "duration_ms": row_duration_ms,
-            },
-        )
-        return {
-            "row_index": row_index,
-            "row_id": row.get("id"),
-            "row_label": row.get("label") or f"第 {row_index} 行",
-            "resolved_data": resolved,
-            "source_values": row.get("values") or {},
-            "status": row_status,
-            "passed_nodes": passed_nodes,
-            "failed_nodes": failed_nodes,
-            "skipped_nodes": skipped_nodes,
-            "node_results": ordered_results,
-            "duration_ms": row_duration_ms,
-            "first_row_trial": bool(first_row_trial and mode == "batch"),
+            "started_at": run_started_iso,
+            "finished_at": finished_iso,
+            "capture_logs": capture,
+            "mock_scenes": [{"node_id": key, "name": s["name"], "version": s["version"]}
+                            for key, s in mock_nodes.items()],
+            "topology": {"nodes": [{"id": n["id"], "alias": n.get("alias")} for n in case["orchestration"]["nodes"]],
+                         "edges": [{"source": e["source"], "target": e["target"]}
+                                   for e in case["orchestration"].get("edges", [])]},
         }
-
-    row_results: List[Dict[str, Any]] = []
-    stopped_after_trial = False
-    if mode == "batch" and first_row_trial and len(resolved_rows) > 1:
-        first = await run_one_row(resolved_rows[0], 1, len(resolved_rows))
-        row_results.append(first)
-        if first["status"] == "passed":
-            for idx, row in enumerate(resolved_rows[1:], start=2):
-                row_results.append(await run_one_row(row, idx, len(resolved_rows)))
-        else:
-            stopped_after_trial = True
-    else:
-        for idx, row in enumerate(resolved_rows, start=1):
-            row_results.append(await run_one_row(row, idx, len(resolved_rows)))
-
-    if stopped_after_trial:
-        collector.emit(
-            "warn",
-            "run",
-            f"首行试跑失败，停止执行其余 {len(resolved_rows) - len(row_results)} 行",
-            detail={"planned_rows": len(resolved_rows), "executed_rows": len(row_results), "stop_trial_failed": True},
-        )
-
-    passed_rows = sum(1 for r in row_results if r["status"] == "passed")
-    failed_rows = sum(1 for r in row_results if r["status"] == "failed")
-    total_rows = len(row_results)
-    overall = "passed" if failed_rows == 0 and passed_rows > 0 else "failed"
-    duration_ms = round((time.perf_counter() - started) * 1000, 2)
-    finished_iso = _now_iso()
-
-    # Interfaces that were actually executed successfully (reverse light-up candidates)
-    passed_interfaces: Set[str] = set()
-    executed_interfaces: Set[str] = set()
-    for rr in row_results:
-        for nr in rr["node_results"]:
-            if nr.get("interface_id"):
-                executed_interfaces.add(nr["interface_id"])
-                if nr.get("status") == "passed":
-                    passed_interfaces.add(nr["interface_id"])
-
-    snapshot_final = snapshot if snapshot else [
-        {"row_index": idx + 1, "label": rr["row_label"], "values": rr["resolved_data"]}
-        for idx, rr in enumerate(row_results)
-    ]
-    summary = {
-        "mode": mode,
-        "status": overall,
-        "total_rows": total_rows,
-        "planned_rows": len(resolved_rows),
-        "passed_rows": passed_rows,
-        "failed_rows": failed_rows,
-        "stop_trial_failed": stopped_after_trial,
-        "first_row_trial": bool(first_row_trial and mode == "batch"),
-        "duration_ms": duration_ms,
-        "source_mode": source_mode,
-        "skipped_nodes": sum(r["skipped_nodes"] for r in row_results),
-        "passed_nodes": sum(r["passed_nodes"] for r in row_results),
-        "failed_nodes": sum(r["failed_nodes"] for r in row_results),
-        "required_data_fields": sorted(required_fields),
-        "row_count_planned": len(resolved_rows),
-    }
-    collector.emit(
-        "info" if overall == "passed" else "error",
-        "complete",
-        (
-            f"运行完成：通过 · {passed_rows}/{total_rows} 行 · 耗时 {duration_ms}ms · trace_id {trace_id}"
-            if overall == "passed"
-            else f"运行结束：失败 · 通过 {passed_rows}/{total_rows} 行 · 失败节点 {summary['failed_nodes']} · 耗时 {duration_ms}ms · trace_id {trace_id}"
-        ),
-        detail={
+        execution_logs: List[Dict[str, Any]] = list(collector.events) if capture else []
+        try:
+            failure_analysis = analyze_run_failures(row_results, execution_logs=execution_logs)
+        except Exception:
+            failure_analysis = {"overall": None, "failures": [], "counts": {}}
+        return {
             "status": overall,
             "mode": mode,
-            "total_rows": total_rows,
-            "passed_rows": passed_rows,
-            "failed_rows": failed_rows,
-            "passed_nodes": summary["passed_nodes"],
-            "failed_nodes": summary["failed_nodes"],
-            "skipped_nodes": summary["skipped_nodes"],
+            "summary": summary,
+            "row_results": row_results,
+            "dataset_snapshot": snapshot_final,
             "duration_ms": duration_ms,
-            "trace_id": trace_id,
-            "stop_trial_failed": stopped_after_trial,
-        },
-    )
-    run_meta = {
-        "trace_id": trace_id,
-        "actor_id": actor_id,
-        "actor_name": actor_name,
-        "trigger": trigger,
-        "env_name": env_display_name,
-        "base_url": env_display_url,
-        "mode": mode,
-        "started_at": run_started_iso,
-        "finished_at": finished_iso,
-        "capture_logs": capture,
-    }
-    execution_logs: List[Dict[str, Any]] = list(collector.events) if capture else []
-    try:
-        failure_analysis = analyze_run_failures(row_results, execution_logs=execution_logs)
-    except Exception:
-        failure_analysis = {"overall": None, "failures": [], "counts": {}}
-    return {
-        "status": overall,
-        "mode": mode,
-        "summary": summary,
-        "row_results": row_results,
-        "dataset_snapshot": snapshot_final,
-        "duration_ms": duration_ms,
-        "passed_interfaces": sorted(passed_interfaces),
-        "executed_interfaces": sorted(executed_interfaces),
-        "source_mode": source_mode,
-        "first_row_trial": bool(first_row_trial and mode == "batch"),
-        "execution_logs": execution_logs,
-        "failure_analysis": failure_analysis,
-        "run_meta": run_meta,
-    }
+            "passed_interfaces": sorted(passed_interfaces),
+            "executed_interfaces": sorted(executed_interfaces),
+            "source_mode": source_mode,
+            "first_row_trial": bool(first_row_trial and mode == "batch"),
+            "execution_logs": execution_logs,
+            "failure_analysis": failure_analysis,
+            "run_meta": run_meta,
+        }
+    finally:
+        collector.close()
 
 
 async def debug_interface(

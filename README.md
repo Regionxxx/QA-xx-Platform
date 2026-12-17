@@ -1,10 +1,16 @@
 # QA-xx-Platform
 
+[产品开发日志](docs/08-product-development-log.md) · 从首版到 V3.3 的设计取舍、验证与待办
+
+[V3.3 操作与验证](docs/v3/v3.3/README.md) · 独立组件、日志采集边界、业务模块树和日报导出
+
+![V3.3 画布编排与采集组件](docs/v3/v3.3/workbench33.png)
+
 基于 FastAPI、Vue 3 和 Pytest 的质量效能平台。V3.1 将接口编排、数据驱动、执行日志和缺陷研判串联到同一个工作台。项目同时保留 V2 的测试套件、UI 自动化、性能测试与巡检功能。
 
 [快速开始](docs/v3/v3.1/03-implementation-notes.md#从空库复现) · [V3 文档中心](docs/v3/README.md) · [V3.1 体验指南](docs/v3/v3.1/README.md) · [更新记录](CHANGELOG.md)
 
-[![Linux CI](https://github.com/Regionxxx/QA-xx-Platform/actions/workflows/ci.yml/badge.svg)](https://github.com/Regionxxx/QA-xx-Platform/actions/workflows/ci.yml)
+[![Linux CI](https://github.com/Regionxxx/QA-xx-Platform/actions/workflows/ci.yml/badge.svg?branch=release%2Fv3.3)](https://github.com/Regionxxx/QA-xx-Platform/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/Python-3.8%2B%20%7C%203.11-blue)
 ![Vue](https://img.shields.io/badge/Vue-3.5%20%2B%20Element%20Plus-42b883)
 ![License](https://img.shields.io/badge/License-MIT-green)

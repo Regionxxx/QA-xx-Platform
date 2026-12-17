@@ -117,6 +117,10 @@
       </section>
 
       <!-- 日志采集组件 -->
+      <section id="mock" class="tb-section">
+        <h2>Mock 场景</h2><p>在编排页选中接口，通过「组件」绑定场景。仅模拟选中节点，其他接口仍真实执行。</p>
+        <MockScenes/>
+      </section>
       <section id="log-capture" class="tb-section">
         <div class="tb-section-head">
           <div>
@@ -581,6 +585,7 @@ function fallbackRegistry(): AdapterRegistry {
   }
 }
 
+import MockScenes from '@/components/v3/MockScenes.vue'
 const appStore = useAppStore()
 const store = useV3WorkspaceStore()
 const route = useRoute()

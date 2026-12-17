@@ -66,6 +66,11 @@
           </div>
           <h1 class="hero-title">{{ caseItem.title }}</h1>
           <div class="hero-meta">
+            <span>用例负责人 · {{caseItem.owner||'未指定'}}</span>
+            <el-button v-for="bug in related" :key="bug.id" text type="primary" @click="router.push({path:'/defects',query:{focusBugId:bug.id}})">{{bug.bugCode}} · {{bug.title}}</el-button>
+          </div>
+          <p v-if="runs[0]?.failure_analysis?.failures?.[0]?.reason" class="hero-meta">最近失败 · {{runs[0].failure_analysis.failures[0].reason}}</p>
+          <div class="hero-meta">
             <span class="v3-status-pill" :class="statusClass(caseItem.status, caseItem.needs_retest)">
               {{ caseStatusText(caseItem) }}
             </span>
@@ -1011,6 +1016,7 @@ const refreshing = ref(false)
 const loadError = ref('')
 let loadSeq = 0
 
+const related=ref<{id:string;bugCode:string;title:string}[]>([])
 const runs = ref<RunItem[]>([])
 const runsLoading = ref(false)
 const runsError = ref('')
@@ -1029,8 +1035,8 @@ const markNoteError = ref('')
 const markSubmitError = ref('')
 const markSubmitting = ref(false)
 
-const nodes = computed<V3Node[]>(() => caseItem.value?.orchestration?.nodes || [])
-const edges = computed(() => caseItem.value?.orchestration?.edges || [])
+const nodes = computed<V3Node[]>(() => caseItem.value?.orchestration?.nodes?.filter(n=>!n.part) || [])
+const edges = computed(() => caseItem.value?.orchestration?.edges?.filter(e=>nodes.value.some(n=>n.id===e.source)&&nodes.value.some(n=>n.id===e.target)) || [])
 const debugWarnings = computed<string[]>(() => interfaceDebugWarnings(caseItem.value, store.interfacesById))
 const requiredDataFields = computed<string[]>(() => collectCaseDataFields(caseItem.value, store.interfacesById))
 
@@ -1307,6 +1313,10 @@ async function loadRuns() {
   runsLoading.value = true
   runsError.value = ''
   try {
+    related.value=[]
+    void api.getV2Workspace(pid).then(r=>{
+      if(seq===runsSeq&&r.data?.project_id===pid)related.value=(r.data.payload?.defects||[]).filter((b:any)=>b.evidence?.v3CaseId===cid)
+    }).catch(()=>{})
     const res = await api.listV3CaseRuns(pid, cid, 10)
     if (seq !== runsSeq) return
     const list = res.data?.runs
