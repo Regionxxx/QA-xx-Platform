@@ -2,13 +2,13 @@ name: QA-xx-Platform Linux CI
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, "release/**" ]
   pull_request:
     branches: [ main ]
 
 jobs:
   backend-and-engines:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
@@ -27,7 +27,8 @@ jobs:
 
       - name: Run API, UI, Performance & E2E Tests
         env:
-          PYTHONPATH: ${{ github.workspace }}
+          PYTHONPATH: ${{ github.workspace }}:${{ github.workspace }}/backend
+          QA_DATABASE_URL: sqlite+aiosqlite:////tmp/qa-ci.db
         run: pytest engine/tests backend/tests -v
 
   frontend-build:

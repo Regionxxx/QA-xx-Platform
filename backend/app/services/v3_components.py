@@ -49,6 +49,10 @@ def validate_assets(payload):
         folder = case.get("folder_id")
         check(folder is None or (isinstance(folder, str) and folder in parents), "用例关联目录不存在")
         for node in case.get("orchestration", {}).get("nodes", []):
+            if "part" in node:
+                check(isinstance(node["part"], str) and node["part"] in PARTS, "未知组件类型")
+                check(not node.get("interface_id") and not node.get("mock_id") and not node.get("disabled"),
+                      "独立组件不能携带接口或 Mock 配置，也不能单独禁用")
             key = node.get("mock_id")
             if key is not None:
                 check(isinstance(key, str) and key in scenes and scenes[key]["interface_id"] == node.get("interface_id"),
@@ -69,20 +73,70 @@ async def simulate(scene):
             "duration_ms": scene["delay"]}
 
 
-def scoped_nodes(graph):
-    """Capture only paths from a start anchor through a stop anchor (inclusive)."""
-    nodes = graph["runnable"]
-    if not any("start" in n.get("components", []) or "stop" in n.get("components", []) for n in nodes):
-        return None
-    pending = [n["id"] for n in nodes if "start" in n.get("components", [])]
-    if not pending:
-        pending = [n["id"] for n in nodes if not graph["in_edges"][n["id"]]]
-    visible = set()
-    while pending:
-        key = pending.pop()
-        if key in visible:
+PARTS = {"start", "stop", "logs", "analysis", "query", "extract"}
+
+
+def project_flow(case):
+    """Compile component ports into anchors without scheduling diagnostic tools as HTTP calls."""
+    flow = case.get("orchestration") or {}
+    nodes = flow.get("nodes", [])
+    tools = {n["id"]: n["part"] for n in nodes if n.get("part")}
+    if not tools:
+        return case
+    check(len(set(n["id"] for n in nodes)) == len(nodes), "画布节点编号重复")
+    apis = {n["id"]: dict(n, components=list(n.get("components", []))) for n in nodes if not n.get("part")}
+    links = []
+    seen = set()
+    for e in flow.get("edges", []):
+        a, b = e["source"], e["target"]
+        if a not in tools and b not in tools:
+            links.append(e)
             continue
-        visible.add(key)
-        if "stop" not in graph["node_by_id"][key].get("components", []):
-            pending.extend(graph["out_edges"][key])
+        part, target = (a, b) if a in tools else (b, a)
+        kind = tools[part]
+        check(kind in PARTS and target in apis, "组件只能与接口相连")
+        check((part == b) == (kind == "stop"), "开始及排查组件指向接口，结束采集由接口连入")
+        check(part not in seen, "每个组件只能连接一个接口")
+        seen.add(part)
+        if kind in ("start", "stop"):
+            check(kind not in apis[target]["components"], "同一接口采集边界重复")
+            apis[target]["components"].append(kind)
+    for ident, kind in tools.items():
+        check(kind in PARTS and (kind not in ("start", "stop") or ident in seen), "请先连接开始和结束采集节点")
+    return dict(case, orchestration=dict(flow, nodes=list(apis.values()), edges=links))
+
+
+def scoped_nodes(graph):
+    """Each start owns one region. All paths must meet its unique stop."""
+    nodes = graph["runnable"]
+    ids = {n["id"] for n in nodes}
+    all_nodes = graph.get("nodes", nodes)
+    starts = [n["id"] for n in all_nodes if "start" in n.get("components", [])]
+    stops = {n["id"] for n in all_nodes if "stop" in n.get("components", [])}
+    if not starts and not stops:
+        return None
+    check(len(starts) == len(stops) and (set(starts) | stops) <= ids,
+          "开始与结束采集必须一一配对且位于可执行范围内")
+    incoming = {i: set() for i in ids}
+    for i in ids:
+        for child in graph["out_edges"][i]:
+            if child in ids:
+                incoming[child].add(i)
+    visible = set()
+    for start in starts:
+        pending, region = [start], set()
+        while pending:
+            key = pending.pop()
+            if key in region:
+                continue
+            region.add(key)
+            if key in stops:
+                continue
+            children = ids.intersection(graph["out_edges"][key])
+            check(children, "采集分支缺少结束节点：" + str(graph["node_by_id"][key].get("alias", key)))
+            pending.extend(children)
+        check(len(region & stops) == 1 and not region.intersection(visible), "采集范围不可交叉或嵌套")
+        check(all(incoming[k] <= region for k in region - {start}), "存在绕过开始采集的路径")
+        visible.update(region)
+    check(stops <= visible, "结束采集不可达")
     return visible

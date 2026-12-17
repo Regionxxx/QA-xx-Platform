@@ -753,6 +753,16 @@ async def get_v3_report(
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    from app.models.entities import WorkspaceCatalog
+    catalog = (await db.execute(select(WorkspaceCatalog).where(WorkspaceCatalog.project_id == project_id))).scalar_one_or_none()
+    codes = {}
+    if catalog and isinstance(catalog.payload, dict) and report["date"] == report["today"]:
+        for bug in catalog.payload.get("defects") or []:
+            evidence = bug.get("evidence") if isinstance(bug, dict) else None
+            if isinstance(evidence, dict) and evidence.get("v3CaseId") and bug.get("bugCode"):
+                codes.setdefault(str(evidence["v3CaseId"]), []).append(str(bug["bugCode"])[:80])
+    for item in report["cases"]:
+        item["bugs"] = codes.get(item["id"], [])
     report["simulations"] = [
         {"case_id": c["id"], "title": c["title"], **c["last_mock"]}
         for c in payload.get("cases", []) if c.get("last_mock")

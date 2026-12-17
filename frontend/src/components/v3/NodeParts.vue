@@ -1,17 +1,18 @@
 <template>
  <section class="parts">
-  <strong>连接公共组件</strong>
-  <p>拖到画布接口，或选择目标后点击组件。实线控制采集范围，虚线关联排查工具。</p>
-  <el-select placeholder="选择目标节点" :model-value="node?.id" @change="select">
-    <el-option v-for="n in nodes" :key="n.id" :value="n.id" :label="n.alias"/>
-  </el-select>
-  <div class="choices">
+  <strong>公共组件</strong>
+  <p>拖到画布自由摆放，再从右侧端口连线。点击 ＋ 也可添加。</p>
+  <div class="palette">
    <button v-for="(label,k) in parts" :key="k" :disabled="!editable" :draggable="editable"
-    @dragstart="$event.dataTransfer?.setData('application/x-v3-part',String(k))"
-    :class="{bound:node?.components?.includes(String(k))}" @click="toggle(String(k))">
-    {{node?.components?.includes(String(k))?'✓':'＋'}} {{label}}
+    @dragstart="$event.dataTransfer?.setData('application/x-v3-part',String(k))" @click="emit('add',String(k))">
+    <span>{{['start','stop'].includes(String(k))?'范围':'排查'}}</span>{{label}}<b>＋</b>
    </button>
   </div>
+  <p>开始采集 → 首个接口，最后接口 → 结束采集。排查组件以虚线指向一个接口。</p>
+  <el-button v-if="legacy.length&&editable" @click="convert" size="small">预览旧挂接转换</el-button>
+  <p v-if="problem" class="problem">{{problem}}</p>
+  <el-button v-if="editable&&node&&problem?.includes('分支缺少')" size="small" @click="emit('add','stop',node.id)">补充结束采集</el-button>
+  <p v-if="!node">选中画布接口可设置 Mock 或查看关联的排查信息。</p>
   <template v-if="node">
    <p v-if="!store.logCaptureEnabled">总开关已关闭，本次运行不会采集日志。</p>
    <strong>请求方式</strong>
@@ -21,7 +22,7 @@
    </el-select>
    <p v-if="node.mock_id">仅该接口使用模拟响应，其他真实请求仍会发送。</p>
    <MockScenes :key="node.interface_id" :interface-id="node.interface_id"/>
-   <template v-if="node.components?.length">
+   <template v-if="linked.length">
     <h4>{{node.alias}} · {{run?'运行 #'+run.id:'未运行'}}</h4>
     <el-select v-if="run" :model-value="store.activeRunRowIndex" @change="(v:number)=>store.activeRunRowIndex=v">
      <el-option v-for="(r,i) in run.results" :key="i" :value="Number(i)" :label="'第 '+r.row_index+' 行 · '+r.row_label"/>
@@ -46,7 +47,7 @@
 </template>
 <script setup lang="ts">
 import {computed,ref,watch} from 'vue'
-import {ElMessage} from 'element-plus'
+import {ElMessage,ElMessageBox} from 'element-plus'
 import {useV3WorkspaceStore} from '@/stores/v3Workspace'
 import {useAppStore} from '@/stores/app'
 import {maskSensitiveValue} from '@/utils/v3Evidence'
@@ -55,26 +56,32 @@ import {api} from '@/api/client'
 import MockScenes from './MockScenes.vue'
 const store=useV3WorkspaceStore(),app=useAppStore()
 const editable=computed(()=>app.canWriteAsset&&!store.running)
-const node=computed(()=>store.activeNode)
+defineProps<{problem?:string}>()
+const emit=defineEmits<{(e:'add',kind:string,target?:string):void}>()
 const nodes=computed(()=>store.activeCase?.orchestration.nodes||[])
+const edges=computed(()=>store.activeCase?.orchestration.edges||[])
+const legacy=computed(()=>nodes.value.filter(n=>n.components?.length))
+const node=computed(()=>{
+ const n=store.activeNode
+ if(!n?.part)return n
+ const edge=edges.value.find(e=>e.source===n.id||e.target===n.id)
+ return nodes.value.find(i=>!i.part&&(i.id===edge?.source||i.id===edge?.target))
+})
+const linked=computed(()=>[...(node.value?.components||[]),...nodes.value.filter(n=>n.part&&edges.value.some(e=>e.source===n.id&&e.target===node.value?.id)).map(n=>n.part!)])
+async function convert(){
+ const preview=legacy.value.map(n=>n.alias+' → '+n.components!.map(k=>parts[k]).join('、')).join('；')
+ try{await ElMessageBox.confirm(preview+'。转换后请检查边界，未配对时禁止运行。','转换为独立组件')}catch{return}
+ for(const n of legacy.value){
+  for(const k of n.components!)emit('add',k,n.id)
+  store.updateNode(n.id,{components:[]})
+ }
+}
 const mocks=computed(()=>store.workspace?.mocks?.filter(m=>m.interface_id===node.value?.interface_id))
-function select(id:string){
- store.selectedNodeIds=[id]
- store.selectedEdgeId=null
-}
-function has(k:string){return node.value?.components?.includes(k)}
-function toggle(k:string,id?:string){
- if(!editable.value||!Object.prototype.hasOwnProperty.call(parts,k))return
- if(id)select(id)
- if(!node.value)return ElMessage.info('请先选择目标节点，或直接拖到接口上')
- const items=node.value.components||[]
- if(id&&has(k))return
- store.updateNode(node.value.id,{components:has(k)?items.filter(i=>i!==k):[...items,k]})
-}
+function has(k:string){return linked.value.includes(k)}
 function bind(id:string){
  if(node.value&&editable.value)store.updateNode(node.value.id,{mock_id:id==='real'?null:id})
 }
-defineExpose({toggle})
+
 const run=computed(()=>store.realLatestRun)
 const row=computed(()=>run.value?.results?.[store.activeRunRowIndex])
 const result=computed(()=>row.value?.node_results?.find((r:any)=>r.node_id===node.value?.id))
@@ -103,4 +110,5 @@ async function query(){
 .choices button{cursor:grab;border:1px solid var(--qa-border);color:var(--qa-text);background:var(--qa-surface);border-radius:7px;padding:9px 2px}
 .choices .bound{color:var(--el-color-primary);border-color:currentColor;background:#6366f111}
 .parts h4{border-top:1px solid var(--qa-border);padding-top:14px}
+.palette{display:grid;gap:6px}.palette button{display:flex;align-items:center;gap:10px;background:var(--el-bg-color);color:var(--el-text-color-primary);border:1px solid var(--el-border-color-light);border-radius:8px;padding:10px;cursor:grab;font-weight:600}.palette button:hover{border-color:var(--el-color-primary)}.palette span{background:var(--el-color-primary-light-9);color:var(--el-color-primary);font-size:11px;padding:3px 6px;border-radius:4px}.palette b{margin-left:auto;color:var(--el-color-primary)}.parts p.problem{color:var(--el-color-danger)}
 </style>

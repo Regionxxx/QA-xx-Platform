@@ -393,6 +393,14 @@ def build_daily_report(
             "status_counts": m_d["status_counts"],
         })
 
+    last_actions = {}
+    for ev in events:
+        moment = _parse_dt(ev.get("created_at"))
+        if not moment or moment >= min(day_end_utc, now) or ev.get("source") not in ("manual", "auto"):
+            continue
+        cid = str(ev.get("case_id"))
+        if cid not in last_actions or last_actions[cid][0] < moment:
+            last_actions[cid] = (moment, ev.get("source"))
     case_rows = []
     for cid, st in state_map.items():
         c = st["case"]
@@ -409,6 +417,9 @@ def build_daily_report(
             "needs_retest": st["needs_retest"],
             "completed": st["completed"],
             "actor": st["actor"],
+            "last_action": last_actions[cid][0].astimezone(CST).strftime("%Y-%m-%d %H:%M:%S") if cid in last_actions else "",
+            "action_type": last_actions[cid][1] if cid in last_actions else "",
+            "owner": c.get("owner") or "",
         })
     case_rows.sort(key=lambda r: (0 if r["completed"] else 1, r["priority"], r["title"]))
 

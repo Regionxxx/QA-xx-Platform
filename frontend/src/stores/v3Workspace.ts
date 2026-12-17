@@ -10,6 +10,7 @@ import {
 } from '@/utils/v3'
 
 export interface V3Module {
+  owner?:string
   id: string
   name: string
   parent_id?: string | null
@@ -43,6 +44,7 @@ export interface V3Mock {
   body: unknown; version: number; delay: number; timeout: boolean
 }
 export interface V3Node {
+  part?: string
   components?: string[]
   mock_id?: string | null
   id: string
@@ -72,6 +74,7 @@ export interface V3Row {
 }
 
 export interface V3Case {
+  owner?:string
   id: string
   title: string
   module_id?: string | null
@@ -476,6 +479,7 @@ export const useV3WorkspaceStore = defineStore('v3Workspace', {
       const c: V3Case = {
         id,
         title: data.title || '未命名用例',
+        owner: data.owner || '',
         module_id: data.module_id || null,
         priority: data.priority || 'P1',
         tags: data.tags || [],
@@ -654,6 +658,13 @@ export const useV3WorkspaceStore = defineStore('v3Workspace', {
     connectNodes(source: string, target: string): { ok: boolean; reason?: string } {
       const c = this.activeCase
       if (!c) return { ok: false, reason: '没有活动用例' }
+      const sourceNode=this.findNode(source), targetNode=this.findNode(target)
+      const tool=sourceNode?.part?sourceNode:targetNode?.part?targetNode:null
+      if(tool){
+        if(sourceNode?.part && targetNode?.part)return {ok:false,reason:'请连接到接口节点'}
+        if((tool.part==='stop') !== (tool.id===target))return {ok:false,reason:'从开始或排查组件连向接口，从接口连向结束采集'}
+        if(c.orchestration.edges.some(e=>e.source===tool.id||e.target===tool.id))return {ok:false,reason:'先断开该组件的原连线'}
+      }
       const check = isDagEdgeValid(c.orchestration.nodes || [], c.orchestration.edges || [], source, target)
       if (!check.ok) return check
       const edge: V3Edge = { id: uid('e'), source, target }

@@ -29,7 +29,8 @@ def test_component_scopes_do_not_leak_to_siblings():
                  out_edges={"a": ["b", "c"], "b": ["d"], "c": ["d"], "d": []})
     assert scoped_nodes(graph) == {"b"}
     nodes["b"]["components"] = ["start"]
-    assert scoped_nodes(graph) == {"b", "d"}
+    with pytest.raises(HTTPException):
+        scoped_nodes(graph)
 
 
 def test_mock_never_sends_or_counts_as_real(ctx, monkeypatch):
