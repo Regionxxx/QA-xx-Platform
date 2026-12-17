@@ -7,7 +7,7 @@
 | 项目 | 实测结果 |
 | --- | --- |
 | 全仓回归 | `python -m pytest engine/tests backend/tests -q -p no:cacheprovider`，28 通过。测试使用临时 SQLite，项目负责人使用独立 SDET 账号。OpenAPI 导入检查原有 5 个和新增 8 个操作，并验证重复导入跳过。 |
-| 前端 | `vue-tsc --noEmit` 零错误。Vite 6.4.6 在交接配置下构建 2370 个模块。常规构建因本机 esbuild 清理临时文件被拒而失败。备用构建未压缩 JS，约 8.56 MB，未验证干净安装的常规生产构建。 |
+| 前端 | `vue-tsc --noEmit` 零错误。Vite 6.4.6 在交接配置下构建 2370 个模块。常规构建因本机 esbuild 清理临时文件被拒而失败。备用构建未压缩 JS，约 8.56 MB，后续在独立目录执行 `npm ci --offline --no-audit --no-fund` 和 `npm run build` 均通过。标准构建主 JS 约 3.07 MB，gzip 后约 1 MB，有大文件提示。浏览器验收使用此前的备用构建。 |
 | 通过路径 | API 及 Chrome 批量运行 case-001，2/2 通过，8 个接口被点亮。API 记录 153 条日志，含用户、环境、trace_id。 |
 | 失败路径 | case-010 补齐发券后为注册 → 实名 → 订阅 → 发券 → 支付 → 回查。queryOrder 返回 HTTP 200，状态 PAID 与故意设置的 CANCELLED 不符，分类 functional_bug，59 条日志。关闭采集后 0 条，仍能分析失败。 |
 | 人工上报 | Chrome 在执行日志中打开上报弹窗并提交，跳转 /defects?focusBugId=…，验证库先后创建 BUG-OPS-0001、0002。同步失败时停止写入，提交时等待后端保存。开发通知沿用 V2 演示机制，未接外部消息服务。API 证据为生成的 SVG。 |
@@ -20,9 +20,10 @@
 
 ## 从空库复现
 
-在仓库根目录、已安装项目依赖的 PowerShell 中操作。以下命令每次生成独立本地目录。保留打印的路径供重启使用。演示账号仅供本机使用。
+在仓库根目录打开 PowerShell，准备 Python 3.11 和 Node.js 20，激活独立 Python 虚拟环境。以下命令每次生成独立本地目录。保留打印的路径供重启使用。演示账号仅供本机使用。
 
 ```powershell
+python -m pip install -r engine/requirements.txt -r backend/requirements.txt
 $demo = Join-Path $env:TEMP ("qa31-" + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $demo
 $env:QA_DATABASE_URL = "sqlite+aiosqlite:///" + ((Join-Path $demo 'demo.db').Replace('\','/'))
@@ -31,9 +32,17 @@ python backend/scripts/seed_v3_demo.py
 python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
 ```
 
-另开终端在 frontend 执行 `npm run build`，回到仓库根目录后设置 `$env:V3_DIST = (Resolve-Path frontend/dist).Path`，执行 `node handoff-v3.1/tools/serve_v3.mjs`。本机已有依赖使用交接补丁，须按 [05 构建说明](../../../handoff-v3.1/05-环境-启动-构建-测试指南.md) 使用临时配置，输出到自己的 V3_OUT_DIR 并将 V3_DIST 指向同一目录。
+另开 PowerShell 终端，从仓库根目录启动前端。使用开发服务器时，Vite 将 API 请求代理到本机 8000 端口。
 
-访问 http://127.0.0.1:5173，使用 qa_lead / password123 登录。核对 10 条用例、8 个接口、10 个模块、已完成 3、未完成 7、0 条提案和 LOCAL 环境。种子脚本会重置演示账号，只能用于隔离演示库。`handoff-v3.1/tools/smoke_v31.py` 会重置项目 1 的 V3 工作区，限一次性验证库。最终库从空库另建，未沿用验证产生的缺陷和提案。
+```powershell
+Set-Location frontend
+npm ci
+npm run dev -- --host 127.0.0.1 --strictPort
+```
+
+若需验证生产构建，在装好依赖后执行 `npm run build`。重启后端时复用原来的目录和 QA_DATABASE_URL，跳过创建目录和初始化演示账号两步。
+
+访问 http://127.0.0.1:5173，使用 qa_lead / password123 登录。核对 10 条用例、8 个接口、10 个模块、已完成 3、未完成 7、0 条提案和 LOCAL 环境。种子脚本会重置演示账号，只能用于隔离演示库。重置演示工作区只适用于一次性验证库。最终库从空库另建，未沿用验证产生的缺陷和提案。
 
 ## 尚未覆盖的范围
 

@@ -1,5 +1,7 @@
 # QA-xx-Platform v3.0 · 自动化测试工作台（本地实现说明）
 
+> V3.0 历史记录。当前版本请使用 [V3.1 启动与验收说明](v3/v3.1/03-implementation-notes.md)。
+
 > 对应需求：`QA-xx-Platform-v3.0-产品需求文档（定稿）.md`（v1.1，含附录 I）。
 > 本版本聚焦 P0 核心工作台：**接口库、画布编排、数据驱动、运行证据、用例详情、测试日报**；附录 I 的定时巡检 / Webhook / Jenkins 联动按 P1 预留，本轮未做实际调度集成。
 
@@ -54,7 +56,7 @@
 
 ### 3.1 启动后端
 ```powershell
-# 在 QA-xx-Platform 仓库根目录；项目虚拟环境可用 D:\xjx\test\Gemini-data\QA-xx-Platform\.venv
+# 在 QA-xx-Platform 仓库根目录，先激活本地虚拟环境
 $env:QA_DATABASE_URL = "sqlite+aiosqlite:///C:/path/to/qa_platform_v3.db"
 $env:PYTHONPATH = "$PWD;$PWD\backend"
 python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
