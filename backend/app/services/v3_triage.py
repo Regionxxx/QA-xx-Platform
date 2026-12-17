@@ -920,7 +920,7 @@ def analyze_run_failures(
                 continue
             classified = classify_failure(node)
             if logs_provided:
-                excerpts = _excerpts_for(node, log_list)
+                excerpts = _excerpts_for(node, [e for e in log_list if e.get("row_index") in (None, row_index)])
             else:
                 node_failed = [a for a in _assertions(node) if not bool(a.get("passed"))]
                 excerpts = _fallback_excerpts(node, node_failed, str(classified.get("error") or ""))

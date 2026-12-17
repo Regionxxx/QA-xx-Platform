@@ -1062,7 +1062,8 @@ export function resolveV3EvidenceCore(input: BuildV3EvidenceInput = {}): V3Evide
   const caseData = input.caseData || null
   const meta = extractRunMeta(run)
   const { row, node, rowIndex } = findFailureContext(run, failure)
-  const logs = Array.isArray(input.extraLogs) ? input.extraLogs : extractExecutionLogs(run)
+  const logs = (Array.isArray(input.extraLogs) ? input.extraLogs : extractExecutionLogs(run))
+    .filter(e=>!row?.row_index || !e.row_index || e.row_index===row.row_index)
   const userInfo = normalizeUserInfo(input.userInfo, meta)
   const operator = userInfo.name || userInfo.username || meta.actor_name || '—'
 
@@ -1425,7 +1426,7 @@ export function buildEvidenceSvgModel(core: V3EvidenceCore): V3EvidenceSvgModel 
     captureLogs: core.meta.capture_logs === undefined ? null : core.meta.capture_logs,
     generatedAt: core.generatedAt,
     durationText: core.durationText,
-    runStatusLabel: core.run?.status === 'passed' ? '运行通过' : core.run?.status === 'failed' ? '运行失败' : String(core.run?.status || '—'),
+    runStatusLabel: (core.run?.run_meta?.mock_scenes?.length?'Mock · ':'') + (core.run?.status === 'passed' ? '运行通过' : core.run?.status === 'failed' ? '运行失败' : String(core.run?.status || '—')),
   }
 }
 
@@ -1766,6 +1767,9 @@ export function buildV3EvidenceFromCore(core: V3EvidenceCore, screenshots: Evide
     logsTotal: core.logs.length,
     screenshots,
     runMeta: {
+      row_index: core.row?.row_index ?? core.failure?.row_index,
+      attempt: core.node?.attempt_count,
+      mock_scenes: core.run?.run_meta?.mock_scenes || [],
       trace_id: core.traceId,
       actor_id: core.meta.actor_id ?? null,
       actor_name: core.operator,

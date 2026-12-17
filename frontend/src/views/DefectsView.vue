@@ -241,6 +241,7 @@
       size="60%"
     >
       <div v-if="activeBug" style="display: flex; flex-direction: column; gap: 14px">
+        <RunEvidence v-if="activeBug.evidence?.runMeta?.run_id" :key="activeBug.id" :evidence="activeBug.evidence"/>
         <div class="bug-head-bar">
           <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap">
             <el-tag :type="severityTag(activeBug.severity)" effect="dark">{{ activeBug.severity }}</el-tag>
@@ -362,6 +363,7 @@ const bugSortBy = ref<'code_asc' | 'severity_desc' | 'time_desc'>('code_asc')
 const bugKw = ref('')
 
 const evidenceModalVisible = ref(false)
+import RunEvidence from '@/components/v3/RunEvidence.vue'
 const activeEvidence = ref<EvidenceSnapshot | null>(null)
 
 const promoteVisible = ref(false)

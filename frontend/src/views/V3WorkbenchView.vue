@@ -101,6 +101,7 @@
           <button type="button" :class="{ active: libTab === 'cases' }" @click="libTab = 'cases'">
             <el-icon><Tickets /></el-icon> 用例库 <span class="lib-tab-count">{{ store.cases.length }}</span>
           </button>
+          <button type="button" :class="{active:libTab==='parts'}" @click="libTab='parts'">组件</button>
         </div>
 
         <!-- Interfaces library -->
@@ -176,15 +177,17 @@
           </div>
         </div>
 
+        <NodeParts v-else-if="libTab==='parts'" ref="partsPanel"/>
         <!-- Cases library -->
         <div v-else class="lib-pane">
+          <FolderMenu v-model="folder"/>
           <div class="lib-search">
             <el-input v-model="caseSearch" size="small" placeholder="搜索用例标题 / ID / 标签" clearable>
               <template #prefix><el-icon><Search /></el-icon></template>
             </el-input>
           </div>
           <div class="lib-toolbar">
-            <span class="lib-toolbar-label">全部用例 · {{ filteredCases.length }}</span>
+            <span class="lib-toolbar-label">{{folder?folderPath(store.workspace?.folders,folder):'全部用例'}} · {{ filteredCases.length }}</span>
             <span class="flex1"></span>
             <el-button size="small" text type="primary" @click="goCases"><el-icon><Plus /></el-icon> 用例库 / 新建</el-button>
           </div>
@@ -199,6 +202,7 @@
             >
               <span class="cm-dot" :class="statusClass(c.status, Boolean(c.needs_retest))"></span>
               <span class="cm-main">
+                <small v-if="c.folder_id">{{folderPath(store.workspace?.folders,c.folder_id)}}</small>
                 <span class="cm-title">{{ c.title }}</span>
                 <span class="cm-meta"><span class="v3-prio" :class="priorityClass(c.priority)">{{ c.priority }}</span> {{ moduleShort(c.module_id) }} · {{ c.id }}</span>
               </span>
@@ -256,6 +260,7 @@
         <template v-else>
           <div ref="canvasWrapRef" class="canvas-wrap" @dragover.prevent @drop.prevent="onCanvasDrop" @wheel="onCanvasWheel">
             <V3Canvas
+              @parts="(id:string)=>{libTab='parts';store.selectedNodeIds=[id];store.setInspectorOpen(false)}"
               :nodes="activeCase.orchestration?.nodes || []"
               :edges="activeCase.orchestration?.edges || []"
               :interfaces-by-id="store.interfacesById"
@@ -395,8 +400,13 @@ const envModel = computed({
   set: (v: number | null) => store.setEnv(v),
 })
 
-const libTab = ref<'interfaces' | 'cases'>('interfaces')
+import NodeParts from '@/components/v3/NodeParts.vue'
+const partsPanel=ref<InstanceType<typeof NodeParts>>()
+const libTab = ref<'interfaces' | 'cases' | 'parts'>('interfaces')
 const ifaceSearch = ref('')
+import FolderMenu from '@/components/v3/FolderMenu.vue'
+import {folderPath,inFolder} from '@/utils/folders'
+const folder=ref('')
 const caseSearch = ref('')
 const filterModuleId = ref('')
 const treeRef = ref<any>(null)
@@ -459,6 +469,7 @@ const filteredInterfaces = computed(() => {
 const filteredCases = computed(() => {
   const kw = caseSearch.value.trim().toLowerCase()
   return store.cases.filter((c) => {
+    if(!inFolder(store.workspace?.folders,c.folder_id,folder.value))return false
     if (!kw) return true
     return [c.title, c.id, ...(c.tags || []), moduleLabel(store.modules, c.module_id)].some((x) => String(x || '').toLowerCase().includes(kw))
   })
@@ -643,6 +654,13 @@ function addInterfaceNode(iface: any, x?: number, y?: number) {
   }
 }
 function onCanvasDrop(event: DragEvent) {
+  const part=event.dataTransfer?.getData('application/x-v3-part')
+  if(part){
+    const id=(event.target as HTMLElement).closest('[data-node-id]')?.getAttribute('data-node-id')
+    if(id)partsPanel.value?.toggle(part,id)
+    else ElMessage.info('请拖到一个接口节点上')
+    return
+  }
   if (!canEdit.value) return
   const ifaceId = event.dataTransfer?.getData('application/x-v3-interface')
   if (!ifaceId) return
@@ -688,7 +706,8 @@ function selectNode(id: string, additive = false, openInspector = true) {
   }
 }
 function onSelectNode(payload: { id: string; additive: boolean }) {
-  selectNode(payload.id, payload.additive)
+  selectNode(payload.id, payload.additive,libTab.value!=='parts')
+  if(libTab.value==='parts'&&!store.inspectorPinned)store.setInspectorOpen(false)
 }
 function onSelectEdge(edgeId: string) {
   store.selectedEdgeId = edgeId
@@ -823,6 +842,7 @@ async function onNodeAction(payload: { action: string; nodeId: string }) {
     return
   }
   if (action === 'debug') {
+    if(node.mock_id)return ElMessage.warning('此节点已绑定 Mock，已阻止真实调试，请使用编排运行。')
     if (!canEdit.value) return
     store.selectedNodeIds = [nodeId]
     store.selectedEdgeId = null
@@ -959,6 +979,9 @@ async function chooseScope(scope: 'all' | 'main') {
 
 async function executeRun(mode: 'single' | 'batch', opts: any, scope: 'all' | 'main') {
   try {
+    if(activeCase.value?.orchestration.nodes.some(n=>n.mock_id)){
+      await ElMessageBox.confirm('本次包含 Mock 节点，未绑定模拟的其他接口仍会真实执行。模拟结果不会计入真实通过。','混合运行确认',{confirmButtonText:'确认运行'})
+    }
     const run = await store.runActiveCase(mode, {
       firstRowTrial: opts.firstRowTrial !== false,
       rowId: opts.rowId || undefined,
@@ -977,6 +1000,10 @@ async function executeRun(mode: 'single' | 'batch', opts: any, scope: 'all' | 'm
       }
       ElMessage.error(`运行失败：${run.summary?.failed_rows ?? run.failed_rows}/${run.summary?.total_rows ?? run.total_rows} 行失败；已定位到失败节点，请在运行日志与右侧证据中查看`)
     } else {
+      if(run.run_meta?.mock_scenes?.length){
+        ElMessage.info('Mock 模拟通过，未计入真实联调结果')
+        return
+      }
       const lit = run.summary?.reverse_lit_interfaces || []
       const passMsg = run.summary?.stop_trial_failed
         ? '首行试跑失败，未执行其余行'
@@ -1178,7 +1205,7 @@ html.dark .cur-sublabel { color: #5eead4; }
 html.dark .cur-warn { color: #fcd34d; background: rgba(180, 83, 9, 0.16); border-color: rgba(251, 191, 36, 0.3); }
 .cur-empty-text { font-size: 12px; color: var(--qa-muted); }
 .lib-tabs { display: flex; align-items: center; gap: 2px; padding: 6px 8px 0; border-bottom: 1px solid var(--qa-border); flex-shrink: 0; }
-.lib-tabs button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 31px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--qa-muted); font-size: 12px; font-weight: 600; cursor: pointer; }
+.lib-tabs button { white-space:nowrap;padding:0 2px;flex:1 1 auto; display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 31px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--qa-muted); font-size: 12px; font-weight: 600; cursor: pointer; }
 .lib-tabs button:hover { color: var(--qa-text); }
 .lib-tabs button.active { color: #4338ca; border-bottom-color: #4f46e5; }
 html.dark .lib-tabs button.active { color: #c7d2fe; border-bottom-color: #818cf8; }

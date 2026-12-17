@@ -1,6 +1,9 @@
 <template>
   <div class="daily-report">
-    <!-- Hero: title, summary, top actions -->
+    <details v-if="report?.simulations?.length" style="padding:12px;background:var(--qa-surface);border-radius:10px">
+      <summary>Mock · 项目各用例最近模拟记录（跨日期，不计入真实执行统计）</summary>
+      <p v-for="s in report.simulations" :key="s.run_id">#{{s.run_id}} · {{s.title}} · {{s.status}} · <span v-for="m in s.scenes" :key="m.name">{{m.name}} v{{m.version}}　</span></p>
+    </details>
     <section class="report-hero">
       <div class="hero-main">
         <div class="hero-kicker">
@@ -860,6 +863,7 @@ interface ModuleOptionItem {
 }
 
 interface DailyReport {
+  simulations?: {case_id:string;title:string;run_id:number;status:string;scenes:{name:string;version:number}[]}[]
   date: string
   today: string
   timezone: string
@@ -1425,6 +1429,7 @@ function normalizeReport(raw: unknown): DailyReport {
     today: toText(data.today),
     timezone: toText(data.timezone) || 'Asia/Shanghai',
     generated_at: toText(data.generated_at),
+    simulations: Array.isArray(data.simulations) ? data.simulations : [],
     metrics,
     status_distribution: distribution,
     incomplete_composition: incompleteComposition,

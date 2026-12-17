@@ -85,6 +85,14 @@
       ></span>
     </div>
 
+    <template v-for="n in nodes" :key="'parts-'+n.id">
+      <button v-if="n.components?.length||n.mock_id" type="button" class="linked-parts"
+        :style="{left:(n.x+6)+'px',top:(n.y+NODE_H+9)+'px',maxWidth:(NODE_W-12)+'px'}"
+        :title="n.components?.map(k=>parts[k]).join('、')" @click.stop="emit('parts',n.id)" @pointerdown.stop>
+        <b v-if="n.mock_id">Mock</b>
+        <span v-for="k in n.components" :key="k" :class="{solid:['start','stop'].includes(k)}">{{parts[k]}}</span>
+      </button>
+    </template>
     <div v-if="menu.visible" class="node-menu" :style="{ left: menu.x + 'px', top: menu.y + 'px' }" @click.stop>
       <div class="node-menu-title">{{ menuNode?.alias }}</div>
       <button type="button" @click="runAction('debug')"><el-icon><Aim /></el-icon>调试此节点</button>
@@ -113,6 +121,7 @@ import {
   Aim, Close, CopyDocument, Delete, Document, MoreFilled, VideoPause,
 } from '@element-plus/icons-vue'
 import type { V3Edge, V3Interface, V3Node } from '@/stores/v3Workspace'
+import {parts} from '@/utils/nodeParts'
 import { NODE_STATUS_META, V3_NODE_H, V3_NODE_W, expectsFailure } from '@/utils/v3'
 
 const props = defineProps<{
@@ -126,6 +135,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
+  (e:'parts', id:string):void
   (e: 'select-node', payload: { id: string; additive: boolean }): void
   (e: 'select-edge', id: string): void
   (e: 'move-nodes', moves: Array<{ id: string; x: number; y: number }>): void
@@ -681,4 +691,9 @@ html.dark .node-menu button:hover { background: #1e293b; color: #c7d2fe; }
 .node-menu button.danger { color: #dc2626; }
 .node-menu button.danger:hover { background: #fef2f2; }
 html.dark .node-menu button.danger:hover { background: rgba(185, 28, 28, 0.2); }
+.linked-parts{position:absolute;z-index:6;background:var(--qa-surface);color:var(--el-color-primary);font-size:11px;cursor:pointer;display:flex;gap:4px;flex-wrap:wrap;border:none;padding:0}
+.linked-parts span,.linked-parts b{border:1px dashed currentColor;border-radius:5px;position:relative;padding:2px 4px}
+.linked-parts span:before,.linked-parts b:before{content:'';position:absolute;left:50%;bottom:100%;height:10px;border-left:1px dashed currentColor}
+.linked-parts .solid,.linked-parts b,.linked-parts .solid:before,.linked-parts b:before{border-style:solid}
+.linked-parts b{color:var(--el-color-warning)}
 </style>

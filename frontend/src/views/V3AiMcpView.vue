@@ -11,7 +11,7 @@
           <span class="kicker-project">{{ currentProjectName || '未选择项目' }}</span>
         </div>
         <div class="hero-title-row">
-          <h1 class="hero-title">AI 协作（MCP 预留）</h1>
+          <h1 class="hero-title">AI 协作</h1>
           <span class="hero-badge primary"><el-icon :size="13"><Lock /></el-icon>提案制 · 人工审批 · 只增不改</span>
         </div>
         <p class="hero-desc">
@@ -38,6 +38,7 @@
         </div>
       </div>
       <div class="hero-side">
+        <el-button type="primary" @click="accessOpen=true">MCP 接入与规则</el-button>
         <div class="hero-user">
           <span class="hero-avatar">{{ (appStore.user?.username || 'Q').slice(0, 1).toUpperCase() }}</span>
           <div class="hero-user-text">
@@ -50,26 +51,7 @@
     </section>
 
     <!-- ============================== Safety guardrails ============================== -->
-    <section class="guard-section" aria-label="安全护栏">
-      <div class="section-head">
-        <div class="section-head-main">
-          <span class="section-kicker">SAFETY GUARDRAILS</span>
-          <h2 class="section-title">安全护栏</h2>
-        </div>
-        <span class="section-meta"><el-icon :size="13"><Lock /></el-icon>安全规则写入 manifest 并由服务端强制，不依赖提示词</span>
-      </div>
-      <div class="guard-grid">
-        <article v-for="(g, idx) in GUARDRAILS" :key="g.title" class="guard-card">
-          <div class="guard-top">
-            <span class="guard-icon" :class="'tone-' + g.tone"><el-icon :size="18"><component :is="g.icon" /></el-icon></span>
-            <span class="guard-index">0{{ idx + 1 }}</span>
-          </div>
-          <div class="guard-title">{{ g.title }}</div>
-          <p class="guard-desc">{{ g.desc }}</p>
-          <span class="guard-tag">{{ g.tag }}</span>
-        </article>
-      </div>
-    </section>
+
 
     <!-- ============================== No project ============================== -->
     <div v-if="!pid" class="state-card no-project-state">
@@ -220,6 +202,7 @@
               <el-button text circle size="small" :icon="Close" aria-label="关闭成功提示" @click="lastApplied = null" />
             </div>
 
+            <el-input v-if="proposals.length" v-model="proposalSearch" placeholder="搜索提案标题、需求或提案人" clearable/>
             <div class="inbox-toolbar">
               <div class="filter-tabs" role="tablist" aria-label="按状态筛选提案">
                 <button
@@ -275,15 +258,15 @@
               <!-- empty filtered -->
               <div v-else-if="!filteredProposals.length" class="state-card compact">
                 <div class="state-icon"><el-icon :size="26"><Tickets /></el-icon></div>
-                <h3 class="state-title">该状态下暂无提案</h3>
+                <h3 class="state-title">没有符合筛选条件的提案</h3>
                 <p class="state-desc">当前筛选为“{{ statusText(statusFilter) }}”，收件箱共有 {{ proposals.length }} 条提案。切换状态或查看全部提案。</p>
                 <div class="state-actions">
-                  <el-button type="primary" @click="statusFilter = ''">查看全部提案</el-button>
+                  <el-button type="primary" @click="statusFilter = '';proposalSearch=''">查看全部提案</el-button>
                 </div>
               </div>
 
               <!-- list -->
-              <div v-else class="proposal-list">
+              <div v-else class="proposal-list" style="max-height:65vh;overflow:auto">
                 <article
                   v-for="p in filteredProposals"
                   :key="p.id"
@@ -324,6 +307,7 @@
         </div>
 
         <!-- ============================== MCP access card ============================== -->
+        <el-drawer v-model="accessOpen" title="MCP 接入与规则" size="min(540px, 96vw)" append-to-body>
         <aside class="side-col" aria-label="MCP 接入">
           <section class="panel mcp-card">
             <div class="mcp-head">
@@ -422,7 +406,28 @@
               </ul>
             </div>
           </section>
+    <section class="guard-section" aria-label="安全护栏">
+      <div class="section-head">
+        <div class="section-head-main">
+          <span class="section-kicker">SAFETY GUARDRAILS</span>
+          <h2 class="section-title">安全护栏</h2>
+        </div>
+        <span class="section-meta"><el-icon :size="13"><Lock /></el-icon>安全规则写入 manifest 并由服务端强制，不依赖提示词</span>
+      </div>
+      <div class="guard-grid" style="grid-template-columns:1fr">
+        <article v-for="(g, idx) in GUARDRAILS" :key="g.title" class="guard-card">
+          <div class="guard-top">
+            <span class="guard-icon" :class="'tone-' + g.tone"><el-icon :size="18"><component :is="g.icon" /></el-icon></span>
+            <span class="guard-index">0{{ idx + 1 }}</span>
+          </div>
+          <div class="guard-title">{{ g.title }}</div>
+          <p class="guard-desc">{{ g.desc }}</p>
+          <span class="guard-tag">{{ g.tag }}</span>
+        </article>
+      </div>
+    </section>
         </aside>
+        </el-drawer>
       </div>
     </template>
 
@@ -504,6 +509,13 @@
             </div>
           </div>
 
+          <section class="d-section" v-if="detailNodes.length">
+            <strong>流程预览 · {{detailNodes.length}} 个节点</strong>
+            <div class="flow-lines">
+              <span v-for="edge in detailEdgeViews" :key="edge.key">{{edge.from}} → {{edge.to}}</span>
+              <span v-if="!detailEdgeViews.length" v-for="n in detailNodes" :key="n.id">{{n.alias}}</span>
+            </div>
+          </section>
           <!-- requirement -->
           <section class="d-section">
             <div class="d-section-head">
@@ -1332,6 +1344,7 @@ const proposals = ref<Proposal[]>([])
 const listLoading = ref(false)
 const listLoaded = ref(false)
 const listError = ref('')
+const proposalSearch=ref('')
 const statusFilter = ref<StatusFilter>('')
 let listSeq = 0
 
@@ -1340,8 +1353,9 @@ const appliedCount = computed(() => proposals.value.filter((p) => p.status === '
 const rejectedCount = computed(() => proposals.value.filter((p) => p.status === 'rejected').length)
 
 const filteredProposals = computed(() => {
-  if (!statusFilter.value) return proposals.value
-  return proposals.value.filter((p) => p.status === statusFilter.value)
+  const q=proposalSearch.value.trim().toLowerCase()
+  return proposals.value.filter(p=>(!statusFilter.value||p.status===statusFilter.value)&&
+    (!q||[p.title,p.requirement,p.created_by_name].join(' ').toLowerCase().includes(q)))
 })
 
 const filterTabs = computed(() => [
@@ -1496,6 +1510,7 @@ async function copyText(text: string, label: string) {
   }
 }
 
+const accessOpen=ref(false)
 const demoPanelEl = ref<HTMLElement | null>(null)
 const demoRequirement = ref(DEFAULT_REQUIREMENT)
 const demoBaseCaseId = ref('')
@@ -2542,11 +2557,15 @@ onBeforeUnmount(() => {
 /* ============================== Layout ============================== */
 .main-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 392px;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   align-items: start;
 }
-.main-col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.main-col { display:grid; grid-template-columns:minmax(300px, 0.85fr) minmax(400px,1.35fr); gap:16px; align-items:start;min-width:0 }
+.flow-lines{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.flow-lines span{color:var(--el-color-primary);background:#6366f114;border-radius:6px;padding:6px 9px;font-size:12px}
+@media(max-width:1150px){.main-col{display:flex;flex-direction:column;align-items:stretch}}
+.main-grid.main-grid{grid-template-columns:minmax(0,1fr)}
 .side-col { min-width: 0; }
 
 /* ============================== Panels ============================== */

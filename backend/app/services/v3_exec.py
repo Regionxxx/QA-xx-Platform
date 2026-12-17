@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from app.services.v3_components import scoped_nodes, simulate
 import random
 import re
 import time
@@ -225,6 +226,8 @@ def _log_header_value(headers: Any, name: str) -> str:
 
 
 class _RunLogCollector:
+    scope = None
+    row_index = None
     """Best-effort structured execution-log buffer for one run_orchestration call.
 
     Logging must never break execution: public helpers swallow their own exceptions.
@@ -308,6 +311,8 @@ class _RunLogCollector:
     ) -> None:
         if not self.capture:
             return
+        if node_id and self.scope is not None and node_id not in self.scope:
+            return
         try:
             if len(self.events) >= _LOG_MAX_EVENTS:
                 if not self._truncated:
@@ -327,6 +332,8 @@ class _RunLogCollector:
                 "phase": phase,
                 "message": self._scrub_text(_clip_log_text(message, 600)),
             }
+            if self.row_index is not None:
+                event["row_index"] = self.row_index
             if node_id is not None:
                 event["node_id"] = str(node_id)
             if alias is not None:
@@ -914,6 +921,7 @@ async def _execute_node_once(
     outputs_by_alias: Dict[str, Dict[str, Any]],
     *,
     collector: Optional["_RunLogCollector"] = None,
+    scene: Optional[dict] = None,
 ) -> Dict[str, Any]:
     """Execute one node with configured delay + assertion polling retries."""
     cfg = effective_node_config(node, interface)
@@ -1003,9 +1011,13 @@ async def _execute_node_once(
                         "body_type": rendered["body_type"],
                     },
                 )
-                response = await _do_http_request(
-                    rendered["method"], url, headers, rendered["query"], rendered["body"], rendered["body_type"]
-                )
+                if scene:
+                    _emit("info", "mock", f"Mock · {scene['name']} v{scene['version']} · 未发送真实请求", attempt=attempt_no + 1)
+                    response = await simulate(scene)
+                else:
+                    response = await _do_http_request(
+                        rendered["method"], url, headers, rendered["query"], rendered["body"], rendered["body_type"]
+                    )
                 final_response = response
                 if collector is not None:
                     collector.add_secrets(response.get("json"))
@@ -1219,6 +1231,7 @@ async def run_orchestration(
     scope: str = "all",
     capture_logs: bool = True,
     runtime_meta: Optional[Dict[str, Any]] = None,
+    scenes: Optional[dict] = None,
 ) -> Dict[str, Any]:
     """Execute a case orchestration for one or more dataset rows.
 
@@ -1264,6 +1277,14 @@ async def run_orchestration(
     )
     interfaces_by_id = {i["id"]: i for i in interfaces}
     graph = _build_run_graph(case, interfaces_by_id, scope=scope)
+    collector.scope = scoped_nodes(graph)
+    mock_nodes = {}
+    for node in graph["runnable"]:
+        if node.get("mock_id") is not None:
+            scene = (scenes or {}).get(node["mock_id"])
+            if not scene or scene["interface_id"] != node["interface_id"]:
+                raise V3PreflightError("Mock 场景不可用，已停止运行")
+            mock_nodes[node["id"]] = scene
     rows, snapshot, source_mode = await resolve_run_rows(case, mode=mode, row_id=row_id)
 
     # Preflight data-field validation for runnable nodes (frontend mirrors this)
@@ -1299,6 +1320,7 @@ async def run_orchestration(
 
     async def run_one_row(row: Dict[str, Any], row_index: int, total_rows: int) -> Dict[str, Any]:
         row_started = time.perf_counter()
+        collector.row_index = row_index
         resolved = row["resolved_values"]
         row_label = row.get("label") or f"第 {row_index} 行"
         collector.add_secrets(resolved)
@@ -1323,7 +1345,11 @@ async def run_orchestration(
         async def run_node(nid: str) -> Dict[str, Any]:
             node = node_by_id[nid]
             iface = graph["ifaces"].get(node.get("interface_id"))
-            res = await _execute_node_once(node, iface, env, env_ctx, resolved, outputs_by_alias, collector=collector)
+            scene = mock_nodes.get(nid)
+            res = await _execute_node_once(node, iface, env, env_ctx, resolved, outputs_by_alias,
+                                           collector=collector, scene=scene)
+            if scene:
+                res["mock"] = {k: scene[k] for k in ("id", "name", "version")}
             if res["status"] == "passed":
                 alias = res["alias"]
                 outputs_by_alias[alias] = dict(res.get("_raw_extracted") or {})
@@ -1459,6 +1485,7 @@ async def run_orchestration(
     duration_ms = round((time.perf_counter() - started) * 1000, 2)
     finished_iso = _now_iso()
 
+    collector.row_index = None
     # Interfaces that were actually executed successfully (reverse light-up candidates)
     passed_interfaces: Set[str] = set()
     executed_interfaces: Set[str] = set()
@@ -1523,6 +1550,11 @@ async def run_orchestration(
         "started_at": run_started_iso,
         "finished_at": finished_iso,
         "capture_logs": capture,
+        "mock_scenes": [{"node_id": key, "name": s["name"], "version": s["version"]}
+                        for key, s in mock_nodes.items()],
+        "topology": {"nodes": [{"id": n["id"], "alias": n.get("alias")} for n in graph["nodes"]],
+                     "edges": [{"source": e["source"], "target": e["target"]}
+                               for e in case["orchestration"].get("edges", [])]},
     }
     execution_logs: List[Dict[str, Any]] = list(collector.events) if capture else []
     try:

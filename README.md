@@ -1,5 +1,7 @@
 # QA-xx-Platform
 
+[查看 V3.2 本地预览、操作步骤和验证记录](docs/v3/v3.2/README.md)（尚未发布）
+
 基于 FastAPI、Vue 3 和 Pytest 的质量效能平台。V3.1 将接口编排、数据驱动、执行日志和缺陷研判串联到同一个工作台。项目同时保留 V2 的测试套件、UI 自动化、性能测试与巡检功能。
 
 [快速开始](docs/v3/v3.1/03-implementation-notes.md#从空库复现) · [V3 文档中心](docs/v3/README.md) · [V3.1 体验指南](docs/v3/v3.1/README.md) · [更新记录](CHANGELOG.md)

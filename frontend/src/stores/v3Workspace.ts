@@ -37,7 +37,14 @@ export interface V3Interface {
   [key: string]: any
 }
 
+export interface V3Folder { id: string; name: string; parent_id: string | null }
+export interface V3Mock {
+  id: string; name: string; interface_id: string; status: number; headers: Record<string,string>
+  body: unknown; version: number; delay: number; timeout: boolean
+}
 export interface V3Node {
+  components?: string[]
+  mock_id?: string | null
   id: string
   interface_id: string
   alias: string
@@ -96,6 +103,8 @@ export interface V3Case {
 }
 
 export interface V3Workspace {
+  folders?: V3Folder[]
+  mocks?: V3Mock[]
   schema_version?: number
   project_id?: number
   modules: V3Module[]
@@ -561,6 +570,7 @@ export const useV3WorkspaceStore = defineStore('v3Workspace', {
         return { ok: false, reason: `该接口被 ${used.length} 个用例引用（${used.map((c) => c.title).slice(0, 3).join('、')}），请先移除节点或替换绑定` }
       }
       if (!this.workspace) return { ok: true }
+      if(this.workspace.mocks?.some(m=>m.interface_id===interfaceId))return {ok:false,reason:'请先处理此接口关联的 Mock 场景'}
       this.workspace.interfaces = this.workspace.interfaces.filter((i) => i.id !== interfaceId)
       if (this.lastDebugNodeId && this.interfacesById[interfaceId]) {
         this.lastDebugNodeId = null
@@ -837,6 +847,7 @@ export const useV3WorkspaceStore = defineStore('v3Workspace', {
       const node = this.findNode(nodeId)
       if (!c || !node) throw new Error('请选择要调试的节点')
       if (!this.envId) throw new Error('当前项目没有可用测试环境，请先配置环境')
+      if (node.mock_id) throw new Error('此节点已绑定 Mock，请使用编排运行。已阻止单接口真实请求。')
       this.debuggingNodeId = nodeId
       try {
         await this.saveNow()
