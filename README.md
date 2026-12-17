@@ -11,6 +11,25 @@
 
 ## 界面实机预览
 
+**V3.1 自动化编排工作台**　[查看对应源码](https://github.com/Regionxxx/QA-xx-Platform/tree/release/v3.1) · [体验指南](https://github.com/Regionxxx/QA-xx-Platform/blob/release/v3.1/docs/v3/v3.1/README.md)
+
+[![会员订阅全链路的八个接口节点、并行分支与运行日志](./docs/images/v31-workbench.png)](./docs/images/v31-workbench.png)
+
+这条会员订阅用例跑通了两组数据。注册、实名、订阅之后，一条分支验证过期后能否拒绝使用权益，另一条发券并支付，最后汇合回查订单。
+
+### 用例库 · 从业务场景进入编排
+
+![用例库中的模块、优先级、最近执行结果与编排入口](./docs/images/v31-cases.png)
+
+### 测试日报 · 从完成率追到失败与阻塞
+
+![深色模式下的测试日报，展示进度、结果分布与待复测用例](./docs/images/v31-report.png)
+
+以上截图来自 `release/v3.1` 的本地演示项目。默认分支 `main` 仍为 V2，安装步骤和界面见下方。
+
+<details>
+<summary>展开查看 V2 界面 · 工作台、接口自动化、Playwright 报告</summary>
+
 ### 1. 暗黑模式工作台看板（一键导入演示工程 + ECharts 双图自适应）
 ![暗黑模式工作台看板](./docs/images/dashboard-dark.png)
 
@@ -19,6 +38,8 @@
 
 ### 3. Playwright UI 自动化 · 关键字步骤明细与鉴权内联截图
 ![Playwright UI 自动化执行报告与截图](./docs/images/ui-playwright-report.png)
+
+</details>
 
 ---
 
