@@ -52,6 +52,7 @@
     </div>
 
     <template v-else-if="caseItem">
+      <SessionBook :key="appStore.currentProjectId+'-'+caseItem.id" :item="caseItem" @refresh="refreshAll"/>
       <section class="hero-card" :class="{ 'is-needs-retest': caseItem.needs_retest }">
         <div class="hero-main">
           <div class="hero-kicker">
@@ -839,6 +840,7 @@
 </template>
 
 <script setup lang="ts">
+import SessionBook from '@/components/v3/SessionBook.vue'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {

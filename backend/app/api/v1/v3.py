@@ -41,6 +41,8 @@ from app.services.v3_seed import seed_v3_workspace
 from app.services.v3_triage import analyze_run_failures
 
 router = APIRouter(tags=["V3.0 Automation Workbench"])
+from app.api.v1.records import router as records_router
+router.include_router(records_router)
 
 PASSED_STATUSES = {"auto_passed", "manual_passed"}
 _OP_NAME_RE = re.compile(r"^[a-z][A-Za-z0-9]*$")

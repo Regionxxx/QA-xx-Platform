@@ -1,0 +1,125 @@
+<template>
+ <aside :class="['editor',{side:node,compact}]">
+  <div class="head"><strong>{{node?'组件属性':'项目组件库'}}</strong>
+   <el-button v-if="node" link @click="emit('close')">关闭</el-button>
+   <el-button v-else-if="write" link type="primary" @click="edit()">＋ 新建组件</el-button>
+  </div>
+  <template v-if="!node">
+   <el-input v-model="search" clearable placeholder="查找名称、类型或来源"/>
+   <div v-for="t in filtered" :key="t.id" class="head">
+    <button class="entry" :draggable="write&&compact&&!t.archived" @dragstart="$event.dataTransfer?.setData('application/x-v3-part',t.id)" @click="edit(t)">{{t.name}} · v{{t.version}} {{t.archived?'已停用':''}}</button>
+    <el-button v-if="compact&&write&&!t.archived" link type="primary" @click="emit('add',t.id)">＋</el-button>
+   </div>
+  </template>
+  <component :is="node?'section':ElDialog" v-model="visible" title="组件模板" width="min(520px,94vw)" append-to-body>
+   <div v-if="form" class="cfg">
+    <p v-if="node">仅当前节点自动保存 · {{parts[form.kind]}} · {{linked?.alias||'尚未连线'}} · {{form.id?'引用 v'+form.version:'独立配置'}}</p>
+    <el-form label-position="top" :disabled="!write" @submit.prevent>
+     <el-form-item label="名称"><el-input maxlength="60" v-model="form.name"/></el-form-item>
+     <el-form-item label="组件类型"><el-select v-model="form.kind" :disabled="!!node||!!form.id"><el-option v-for="(label,key) in parts" :label="label" :value="key"/></el-select></el-form-item>
+     <el-form-item label="用途"><el-input v-model="form.note" type="textarea" maxlength="300"/></el-form-item>
+     <template v-if="['logs','query'].includes(form.kind)">
+      <el-form-item :label="'日志来源 · '+env">
+       <el-select multiple clearable v-model="form.names" placeholder="选择要读取的来源" @change="form.env=env;result=''">
+        <el-option v-for="s in sources" :label="s.name+(s.sample?' · 隔离样例':' · '+s.kind)" :value="s.name"/>
+       </el-select>
+      </el-form-item>
+      <el-form-item label="关键词 / Trace ID"><el-input v-model="form.keyword" maxlength="120"/></el-form-item>
+      <el-form-item label="容器最近秒数 / 每来源尾行上限"><el-input-number style="width:48%" v-model="form.seconds" :min="1" :max="3600"/><el-input-number style="width:48%" v-model="form.limit" :min="1" :max="500"/></el-form-item>
+      <p>只读取选定来源。数据库日志按文件尾部读取。请勿输入密码。</p>
+      <el-button @click="preview" :disabled="!form.names.length||form.env!==env">试查所选来源</el-button>
+      <p v-if="form.names.length&&form.env!==env">环境已变更，请重新选择来源</p>
+     </template>
+    </el-form>
+    <pre v-if="result">{{result}}</pre>
+    <el-button v-if="result&&write" size="small" @click="copyResult">复制片段用于留证</el-button>
+    <details v-if="node&&linked"><summary>上次运行 · {{linked.alias}} 的脱敏结果</summary><pre>{{evidence}}</pre></details>
+    <details v-if="form.id"><summary>引用用例 {{refs.length}} 条 · 模板版本历史</summary><p v-for="c in refs">{{c.title}}</p><p v-for="v in current?.history">v{{v.version}} · {{v.name}} · {{v.author}} · {{v.at}}</p></details>
+    <div v-if="write" class="actions">
+     <el-button v-if="node" type="primary" @click="saveNode">保存当前节点</el-button>
+     <el-button v-if="node&&current&&current.version>form.version" @click="form=clone(current)">载入新版</el-button>
+     <el-button v-if="!node" type="primary" @click="publish(false)">{{form.id?'发布新版本':'保存模板'}}</el-button>
+     <el-button v-if="node||form.id" @click="publish(true)">另存为新组件</el-button>
+     <template v-if="!node&&form.id"><el-button @click="archive">{{current?.archived?'启用':'停用'}}</el-button>
+      <el-button type="danger" plain @click="remove">删除</el-button></template>
+    </div>
+   </div>
+  </component>
+ </aside>
+</template>
+<script setup lang="ts">
+import {computed,ref,watch} from 'vue'
+import {ElMessage,ElMessageBox,ElDialog} from 'element-plus'
+import {useV3WorkspaceStore,type V3Node} from '@/stores/v3Workspace'
+import {useAppStore} from '@/stores/app'
+import {parts} from '@/utils/nodeParts'
+import {http} from '@/api/client'
+import {maskSensitiveValue} from '@/utils/v3Evidence'
+const props=defineProps<{node?:V3Node;compact?:boolean}>(),emit=defineEmits(['close','add'])
+const store=useV3WorkspaceStore(),app=useAppStore(),search=ref(''),form=ref<any>(),visible=ref(false),sources=ref<any[]>([]),result=ref('')
+const write=computed(()=>app.canWriteAsset&&!store.running)
+const env=computed(()=>store.envs.find(e=>e.id===store.envId)?.name||'')
+const base=computed(()=>'/projects/'+store.projectId+'/v34/sources')
+const templates=computed(()=>store.workspace?.templates||[])
+const filtered=computed(()=>templates.value.filter(t=>[t.name,parts[t.kind],...t.names].join(' ').includes(search.value)))
+const current=computed(()=>templates.value.find(t=>t.id===form.value?.id))
+const refs=computed(()=>store.cases.filter(c=>c.orchestration.nodes.some(n=>n.config?.id===form.value?.id)))
+const linked=computed(()=>store.activeCase?.orchestration.nodes.find(n=>store.activeCase?.orchestration.edges.some(e=>e.source===props.node?.id&&e.target===n.id||e.target===props.node?.id&&e.source===n.id)))
+const evidence=computed(()=>JSON.stringify(maskSensitiveValue(store.realLatestRun?.results?.[store.activeRunRowIndex]?.node_results?.find((n:any)=>n.node_id===linked.value?.id)||'暂无记录'),null,2))
+watch(()=>JSON.stringify(form.value),()=>result.value='')
+
+const clone=(v:any)=>JSON.parse(JSON.stringify(v))
+function edit(t?:any){
+ const kind=props.node?.part||'logs'
+ form.value=t?clone(t):{kind,name:parts[kind],names:[],seconds:300,limit:100,keyword:'',env:env.value}
+ result.value='';visible.value=true
+}
+if(props.node)edit(props.node.config)
+watch(form,()=>{
+ if(!props.node||!write.value||!form.value?.name.trim()||store.activeNode?.id!==props.node.id)return
+ const cfg=clone(form.value);delete cfg.history
+ if(JSON.stringify(cfg)!==JSON.stringify(props.node.config))store.updateNode(props.node.id,{config:cfg})
+},{deep:true})
+watch([env,base],async()=>{
+ result.value='';sources.value=[]
+ const key=base.value,name=env.value
+ if(write.value&&name){const response=await http.get(key,{params:{env:name}})
+ if(name===env.value&&key===base.value)sources.value=response.data}
+},{immediate:true})
+async function preview(){
+ const snapshot=JSON.stringify(form.value)
+ result.value=''
+ const data=(await http.post(base.value+'/query',form.value)).data
+ if(snapshot===JSON.stringify(form.value)&&env.value===form.value.env)result.value=JSON.stringify(data,null,2)
+}
+async function copyResult(){await navigator.clipboard.writeText(result.value);ElMessage.success('可粘贴到测试记录')}
+async function saveNode(){
+ if(!props.node||!form.value.name.trim())return
+ const cfg=clone(form.value);delete cfg.history
+ store.updateNode(props.node.id,{config:cfg});await store.saveNow();ElMessage.success('当前节点已保存')
+}
+async function persist(){store.touch();await store.saveNow();visible.value=false;ElMessage.success('组件库已更新')}
+async function publish(copy:boolean){
+ if(!store.workspace||!form.value.name.trim())return
+ const t=clone(form.value),old=copy?null:current.value
+ if(old)await ElMessageBox.confirm('已引用的 '+refs.value.length+' 条用例保留原版本，手动升级后生效。','发布新版本')
+ delete t.history
+ t.id=old?.id||crypto.randomUUID();t.version=(old?.version||0)+1;t.author=app.user?.username;t.at=new Date().toLocaleString()
+ t.history=[...(old?.history||[]),clone(t)]
+ store.workspace.templates=[t,...templates.value.filter(x=>x.id!==t.id)]
+ await persist()
+}
+async function archive(){current.value.archived=!current.value.archived;await persist()}
+async function remove(){
+ if(refs.value.length)return ElMessage.warning('已有用例引用，请先解除引用或停用')
+ await ElMessageBox.confirm('确认删除该组件？')
+ store.workspace!.templates=templates.value.filter(t=>t.id!==form.value.id);await persist()
+}
+</script>
+<style scoped>
+.editor{background:var(--el-bg-color);padding:16px;border:1px solid var(--el-border-color);border-radius:12px;margin-bottom:12px}
+.compact{padding:6px;border:0}.side{position:absolute;z-index:25;right:0;top:0;bottom:0;width:min(394px,92vw);overflow:auto;box-shadow:-6px 0 25px #2341;margin:0}
+.head,.actions{display:flex;gap:6px;align-items:center;justify-content:space-between;margin:6px 0;flex-wrap:wrap}
+.entry{cursor:pointer;background:none;border:none;color:var(--el-color-primary);text-align:left}
+.cfg{font-size:13px}.cfg pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:220px;overflow:auto;background:var(--el-fill-color-light);padding:10px}.actions{margin-top:18px;justify-content:flex-start}
+</style>

@@ -265,7 +265,7 @@
               :page-size="pageSize"
               :page-sizes="PAGE_SIZES"
               :total="filteredCases.length"
-              layout="total, sizes, prev, pager, next, jumper"
+              layout="sizes, prev, pager, next, jumper"
               background
               aria-label="用例列表分页"
               @current-change="handlePageChange"
@@ -2215,7 +2215,9 @@ html.dark .pager-card :deep(.el-pagination.is-background .btn-next:not(:disabled
 }
 .case-browser,.scope-line{display:flex;align-items:flex-start;gap:16px}
 .scope-line{align-items:center;font-size:13px;flex-wrap:wrap;margin:14px 0;color:var(--qa-muted)}
-.case-results{min-width:0;flex:1}
+.case-results{min-width:0;flex:1;display:flex;flex-direction:column;align-self:stretch;min-height:calc(100vh - 355px)}
+.case-results .pager-card{margin-top:auto}
+.case-results .case-list{padding-bottom:14px}
 .case-browser .filter-card{position:sticky;top:4px;flex:0 0 250px;padding:15px;max-height:calc(100vh - 94px);overflow:auto;font-size:13px;margin:0}
 .case-browser :is(.filter-card,.filter-left,.filter-right){display:flex;flex-direction:column;align-items:stretch;flex-wrap:nowrap;gap:12px}
 .case-browser :is(.filter-left,.filter-right,.kw-input,.filter-select,.module-select,.sort-select){width:100%;min-width:0;max-width:none;flex:none}
