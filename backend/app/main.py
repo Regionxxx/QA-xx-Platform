@@ -16,12 +16,16 @@ from app.api.v1 import (
     ci,
     dashboard,
     demo,
+    demo_v3,
     executions,
     perf,
     projects,
     schedules,
     suites,
     ui_cases,
+    v3,
+    v3_ai,
+    v3_public,
     workspace_v2,
 )
 from app.core.config import settings, validate_security_config
@@ -67,6 +71,10 @@ for _router in (
     perf.router,
     ci.router,
     workspace_v2.router,
+    v3.router,
+    v3_ai.router,
+    v3_public.router,
+    demo_v3.router,
     demo.router,
 ):
     app.include_router(_router, prefix=settings.API_V1_PREFIX)

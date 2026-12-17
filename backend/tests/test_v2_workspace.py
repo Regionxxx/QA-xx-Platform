@@ -4,6 +4,7 @@ import io
 import json
 import os
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -16,7 +17,7 @@ if str(_REPO_ROOT) not in sys.path:
 if str(_BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(_BACKEND_DIR))
 
-_TEST_DB = _BACKEND_DIR / "test_qa_platform.db"
+_TEST_DB = Path(tempfile.mkdtemp(prefix="qa_regression_")) / "test.db"
 os.environ.setdefault("QA_DATABASE_URL", f"sqlite+aiosqlite:///{_TEST_DB.as_posix()}")
 
 from app.main import app  # noqa: E402

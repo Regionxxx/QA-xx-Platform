@@ -1,0 +1,4 @@
+命令：Set-Location <repo>; $env:PYTHONDONTWRITEBYTECODE="1"; python -m pytest backend/tests/test_v3_workbench.py -q -p no:cacheprovider
+结果：.... [100%]  4 passed, 1 warning in 1.46s（2026-12-17 诊断时草稿状态）
+覆盖：workspace seed/report (10 cases, 10/3/7)、manual mark/blocked 400、report filters、readonly SQL、adapters registry、PUT normalization。
+未运行：test_v2_workspace（草稿状态；V3.0 时曾 4 passed）、test_e2e_platform（沙箱文件权限）、test_v3_triage/test_v3_ai_mcp（不存在）。

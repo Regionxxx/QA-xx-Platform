@@ -1,0 +1,10 @@
+src/components/v3/V3DbWorkbench.vue(333,78): error TS2339: Property 'rowJsonData' does not exist on type 'CreateComponentPublicInstanceWithMixins<...>'.
+src/components/v3/V3FailureReportDialog.vue(512,7): error TS18047: 'bug' is possibly 'null'.
+src/components/v3/V3FailureReportDialog.vue(514,7): error TS18047: 'bug' is possibly 'null'.
+src/components/v3/V3FailureReportDialog.vue(514,31): error TS18047: 'bug' is possibly 'null'.
+src/components/v3/V3FailureReportDialog.vue(520,5): error TS2769: No overload matches this call. Argument of type '"created"' is not assignable ... / DefectItem | null not assignable to DefectItem.
+src/components/v3/V3FailureReportDialog.vue(521,32): error TS18047: 'bug' is possibly 'null'.
+src/components/v3/V3FailureReportDialog.vue(521,51): error TS18047: 'bug' is possibly 'null'.
+src/views/V3ToolboxView.vue(138,95): error TS2339: Property 'onLogCaptureChange' does not exist on type 'CreateComponentPublicInstanceWithMixins<...>'.
+
+（来源：cd frontend; node node_modules/vue-tsc/bin/vue-tsc.js --noEmit；exit 2；2026-12-17 诊断时草稿状态。）

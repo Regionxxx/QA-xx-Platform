@@ -116,7 +116,7 @@
                   <el-option label="复测失败重开" value="reopened" />
                 </el-select>
                 <el-select v-model="bugSortBy" style="width: 175px">
-                  <el-option label="📚 按索书号 A→Z 编目" value="code_asc" />
+                  <el-option label="按模块编号 A→Z 排序" value="code_asc" />
                   <el-option label="🔥 按严重程度排序" value="severity_desc" />
                   <el-option label="🕒 按最近更新排序" value="time_desc" />
                 </el-select>

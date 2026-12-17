@@ -1,6 +1,6 @@
 <template>
   <el-container class="layout-root">
-    <el-aside :width="store.sidebarCollapsed ? '68px' : '236px'" class="sidebar">
+    <el-aside :width="store.sidebarCollapsed ? '68px' : '236px'" class="sidebar" :class="{ opened: navOpen }">
       <div class="brand" :class="{ collapsed: store.sidebarCollapsed }">
         <div class="brand-logo">Q</div>
         <div v-if="!store.sidebarCollapsed" class="brand-text">
@@ -12,7 +12,7 @@
       <div class="menu-scroll">
         <div v-if="!store.sidebarCollapsed" class="menu-group-label">总览</div>
         <el-menu
-          :default-active="route.path"
+          :default-active="activeMenu"
           :collapse="store.sidebarCollapsed"
           :collapse-transition="false"
           router
@@ -26,45 +26,26 @@
             <template #title>工作台概览</template>
           </el-menu-item>
 
-          <div v-if="!store.sidebarCollapsed" class="menu-group-label">测试资产</div>
-          <el-menu-item index="/projects">
-            <el-icon><FolderOpened /></el-icon>
-            <template #title>项目管理</template>
-          </el-menu-item>
-          <el-menu-item index="/environments">
-            <el-icon><Setting /></el-icon>
-            <template #title>环境配置</template>
-          </el-menu-item>
+          <div v-if="!store.sidebarCollapsed" class="menu-group-label">自动化测试</div>
           <el-menu-item index="/test-cases">
-            <el-icon><Notebook /></el-icon>
-            <template #title>
-              <span>测试用例库</span>
-              <span v-if="v2.pendingDraftCount > 0" class="nav-badge warn">{{ v2.pendingDraftCount }}</span>
-            </template>
+            <el-icon><Tickets /></el-icon>
+            <template #title>测试用例库</template>
           </el-menu-item>
-
-          <div v-if="!store.sidebarCollapsed" class="menu-group-label">自动化引擎</div>
-          <el-menu-item index="/api-cases">
+          <el-menu-item index="/orchestration">
             <el-icon><Connection /></el-icon>
-            <template #title>模块化接口调试</template>
+            <template #title>自动化编排</template>
           </el-menu-item>
-          <el-menu-item index="/ui-cases">
-            <el-icon><Monitor /></el-icon>
-            <template #title>UI 自动化</template>
+          <el-menu-item index="/daily-report">
+            <el-icon><TrendCharts /></el-icon>
+            <template #title>测试日报</template>
           </el-menu-item>
-          <el-menu-item index="/perf">
-            <el-icon><Odometer /></el-icon>
-            <template #title>性能压测</template>
+          <el-menu-item index="/ai-mcp">
+            <el-icon><MagicStick /></el-icon>
+            <template #title>AI 协作（MCP）</template>
           </el-menu-item>
-
-          <div v-if="!store.sidebarCollapsed" class="menu-group-label">调度与质量闭环</div>
-          <el-menu-item index="/suites">
-            <el-icon><Collection /></el-icon>
-            <template #title>测试套件</template>
-          </el-menu-item>
-          <el-menu-item index="/schedules">
-            <el-icon><Timer /></el-icon>
-            <template #title>定时巡检</template>
+          <el-menu-item index="/toolbox">
+            <el-icon><Box /></el-icon>
+            <template #title>公共组件</template>
           </el-menu-item>
           <el-menu-item index="/defects">
             <el-icon><WarningFilled /></el-icon>
@@ -80,6 +61,44 @@
             <template #title>测试报告</template>
           </el-menu-item>
 
+          <div v-if="!store.sidebarCollapsed" class="menu-group-label">专项与调度</div>
+          <el-menu-item index="/ui-cases">
+            <el-icon><Monitor /></el-icon>
+            <template #title>UI 自动化</template>
+          </el-menu-item>
+          <el-menu-item index="/perf">
+            <el-icon><Odometer /></el-icon>
+            <template #title>性能压测</template>
+          </el-menu-item>
+          <el-menu-item index="/schedules">
+            <el-icon><Timer /></el-icon>
+            <template #title>定时巡检</template>
+          </el-menu-item>
+          <el-menu-item index="/suites">
+            <el-icon><Collection /></el-icon>
+            <template #title>测试套件（回归集）</template>
+          </el-menu-item>
+
+          <div v-if="!store.sidebarCollapsed" class="menu-group-label">项目配置</div>
+          <el-menu-item index="/projects">
+            <el-icon><FolderOpened /></el-icon>
+            <template #title>项目管理</template>
+          </el-menu-item>
+          <el-menu-item index="/environments">
+            <el-icon><Setting /></el-icon>
+            <template #title>环境配置</template>
+          </el-menu-item>
+
+          <div v-if="!store.sidebarCollapsed" class="menu-group-label">历史 / 兼容模块</div>
+          <el-menu-item index="/legacy/test-cases">
+            <el-icon><Notebook /></el-icon>
+            <template #title>旧用例库</template>
+          </el-menu-item>
+          <el-menu-item index="/legacy/api-cases">
+            <el-icon><Connection /></el-icon>
+            <template #title>模块化接口调试(旧)</template>
+          </el-menu-item>
+
           <template v-if="store.isAdmin">
             <div v-if="!store.sidebarCollapsed" class="menu-group-label">系统管理</div>
             <el-menu-item index="/users">
@@ -91,14 +110,15 @@
       </div>
 
       <div v-if="!store.sidebarCollapsed" class="sidebar-footer">
-        <span class="ver-pill">v2.0 · Library-Style QA</span>
+        <span class="ver-pill">v3.1 · Automation Workbench</span>
       </div>
     </el-aside>
 
+    <button v-if="navOpen" class="nav-shade" aria-label="关闭菜单" @click="navOpen = false" />
     <el-container class="right-pane">
       <el-header class="topbar">
         <div class="topbar-left">
-          <el-button text class="icon-btn" @click="store.toggleSidebar()">
+          <el-button text class="icon-btn" aria-label="切换导航" @click="toggleNav">
             <el-icon :size="18">
               <Expand v-if="store.sidebarCollapsed" />
               <Fold v-else />
@@ -126,7 +146,7 @@
         <div class="topbar-right">
           <button type="button" class="catalog-trigger" @click="catalogVisible = true">
             <el-icon :size="15"><Search /></el-icon>
-            <span class="catalog-trigger-text">图书馆前台全局检索 (索书号 / TC / API / SQL / BUG)</span>
+            <span class="catalog-trigger-text">全局检索 (TC / 接口 / SQL / 缺陷)</span>
             <kbd class="catalog-kbd">Ctrl K</kbd>
           </button>
 
@@ -151,7 +171,7 @@
         </div>
       </el-header>
 
-      <el-main class="main-content">
+      <el-main class="main-content" :class="{ 'flush-content': route.path.startsWith('/orchestration') }">
         <router-view v-slot="{ Component }">
           <transition name="fade-slide" mode="out-in">
             <component :is="Component" />
@@ -168,6 +188,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
+  Box,
   Collection,
   Connection,
   DataBoard,
@@ -175,6 +196,7 @@ import {
   Expand,
   Fold,
   FolderOpened,
+  MagicStick,
   Monitor,
   Moon,
   Notebook,
@@ -182,7 +204,9 @@ import {
   Search,
   Setting,
   Sunny,
+  Tickets,
   Timer,
+  TrendCharts,
   UserFilled,
   WarningFilled,
 } from '@element-plus/icons-vue'
@@ -200,20 +224,42 @@ const titleMap: Record<string, string> = {
   '/dashboard': '工作台概览',
   '/projects': '项目管理',
   '/environments': '环境配置',
-  '/test-cases': '测试用例库与 AI 草稿中心',
-  '/api-cases': '模块化接口调试与数据驱动',
+  '/test-cases': '测试用例库',
+  '/orchestration': '自动化编排工作台',
+  '/daily-report': '测试日报',
+  '/ai-mcp': 'AI 协作（MCP 预留）',
+  '/toolbox': '公共组件',
+  '/legacy/test-cases': '旧用例库（历史 / 兼容）',
+  '/legacy/api-cases': '模块化接口调试（旧版）',
   '/ui-cases': 'UI 自动化',
   '/perf': '性能压测',
-  '/suites': '测试套件',
+  '/suites': '测试套件（回归集）',
   '/schedules': '定时巡检',
   '/defects': '失败研判与缺陷管理',
   '/reports': '测试报告',
   '/users': '用户与权限管理',
 }
 
-const currentPageTitle = computed(() => titleMap[route.path] || 'QA-xx-Platform')
+const currentPageTitle = computed(() => {
+  if (route.path.startsWith('/test-cases/')) return '测试用例详情'
+  return titleMap[route.path] || 'QA-xx-Platform'
+})
+
+const activeMenu = computed(() => {
+  if (route.path.startsWith('/test-cases')) return '/test-cases'
+  if (route.path.startsWith('/orchestration')) return '/orchestration'
+  return route.path
+})
+
+const navOpen = ref(false)
+function toggleNav() {
+  if (window.matchMedia('(max-width: 1000px)').matches) navOpen.value = !navOpen.value
+  else store.toggleSidebar()
+}
+watch(() => route.fullPath, () => { navOpen.value = false })
 
 function onGlobalKeydown(e: KeyboardEvent) {
+  if (e.key === 'Escape') navOpen.value = false
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault()
     catalogVisible.value = !catalogVisible.value
@@ -497,5 +543,28 @@ function handleLogout() {
   padding: 22px 26px;
   overflow-y: auto;
   background: var(--qa-bg);
+}
+.main-content.flush-content {
+  padding: 0;
+  overflow: hidden;
+  height: calc(100vh - 62px);
+}
+.nav-shade { display: none; }
+@media (max-width: 1250px) {
+  .catalog-trigger-text, .catalog-kbd, .user-name { display: none; }
+}
+@media (max-width: 1000px) {
+  .sidebar { display: none; }
+  .sidebar.opened { display: flex; position: fixed; inset: 0 auto 0 0; z-index: 1901; }
+  .nav-shade { display: block; position: fixed; inset: 0; background: #02061780; border: 0; z-index: 1900; }
+  .topbar { padding: 0 10px; }
+  .topbar-left, .topbar-right { gap: 6px; }
+  .main-content:not(.flush-content) { padding: 14px; }
+}
+@media (max-width: 720px) {
+  .crumb-title, .user-pill, .ctx-label, .topbar-left .el-divider { display: none; }
+  .project-picker :deep(.el-select) { width: min(44vw, 210px) !important; }
+  .catalog-trigger { padding: 0 8px; }
+  .topbar-right .el-button { margin-left: 0; }
 }
 </style>

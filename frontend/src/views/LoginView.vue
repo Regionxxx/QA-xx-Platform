@@ -3,28 +3,28 @@
     <div class="hero-panel">
       <div class="hero-glow" />
       <div class="hero-inner">
-        <div class="hero-badge">Full-Lifecycle Quality Engineering</div>
+        <div class="hero-badge">V3.1 · Automation Workbench</div>
         <h1 class="hero-title">QA-xx-Platform</h1>
         <p class="hero-desc">
-          一站式全链路质量效能平台。统一管理接口自动化、Playwright UI 自动化、高并发性能压测、定时巡检告警与 CI/CD 质量门禁。
+          V3.1 将接口资产、可视化因果编排、数据驱动、失败证据与测试日报收拢到一个自动化编排工作台；同时保留 UI 自动化、性能压测、定时巡检、缺陷闭环与 CI 门禁能力。
         </p>
 
         <div class="feature-grid">
           <div class="feature-item">
-            <div class="feature-title">接口自动化 &amp; OpenAPI 导入</div>
-            <div class="feature-sub">Pytest 引擎驱动 · 三层变量作用域隔离</div>
+            <div class="feature-title">可视化因果编排</div>
+            <div class="feature-sub">接口库 · 串联/并联/汇合 · 预期失败 · 前置延时与断言轮询重试</div>
           </div>
           <div class="feature-item">
-            <div class="feature-title">Playwright UI 自动化</div>
-            <div class="feature-sub">关键字步骤编排 · 失败自动全页截图</div>
+            <div class="feature-title">数据驱动与动态提数</div>
+            <div class="feature-sub">静态快照 · 运行时动态提取 · 单元格动态函数 · 逐行证据</div>
           </div>
           <div class="feature-item">
-            <div class="feature-title">高并发性能压测中心</div>
-            <div class="feature-sub">RPS / P95 / P99 实时曲线 · Locust 导出</div>
+            <div class="feature-title">失败定位与证据闭环</div>
+            <div class="feature-sub">节点级请求/响应/断言/SQL 证据 · 待研判与缺陷联动</div>
           </div>
           <div class="feature-item">
-            <div class="feature-title">定时巡检 &amp; CI 质量门禁</div>
-            <div class="feature-sub">Cron 调度 · 多端 Webhook 告警 · Docker 部署</div>
+            <div class="feature-title">测试日报 &amp; 定时/CI 联动预留</div>
+            <div class="feature-sub">完成/剩余/人员产出 · 历史快照 · 附录 I 预留接口</div>
           </div>
         </div>
       </div>
@@ -72,6 +72,13 @@
             {{ mode === 'login' ? '立即登录' : '注册并进入工作台' }}
           </el-button>
         </el-form>
+        <div class="demo-hint">
+          <div>
+            <div class="demo-title">V3 演示账号</div>
+            <div class="demo-sub">管理员 qa_lead / password123（已预置 V3 会员订阅链路、动态提取与日报数据）</div>
+          </div>
+          <el-button size="small" type="primary" plain @click="fillDemo">填入演示账号</el-button>
+        </div>
       </el-card>
     </div>
   </div>
@@ -94,6 +101,12 @@ const form = reactive({
   password: '',
   role: 'tester',
 })
+
+function fillDemo() {
+  mode.value = 'login'
+  form.username = 'qa_lead'
+  form.password = 'password123'
+}
 
 async function handleSubmit() {
   if (!form.username || !form.password) {
@@ -258,5 +271,38 @@ async function handleSubmit() {
   .hero-panel {
     display: none;
   }
+}
+
+.demo-hint {
+  margin-top: 14px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #f5f7ff;
+  border: 1px solid #e0e7ff;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+html.dark .demo-hint {
+  background: rgba(79, 70, 229, 0.14);
+  border-color: rgba(129, 140, 248, 0.35);
+}
+.demo-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #3730a3;
+}
+html.dark .demo-title {
+  color: #c7d2fe;
+}
+.demo-sub {
+  font-size: 11.5px;
+  color: #64748b;
+  margin-top: 2px;
+  line-height: 1.45;
+}
+html.dark .demo-sub {
+  color: #cbd5e1;
 }
 </style>
