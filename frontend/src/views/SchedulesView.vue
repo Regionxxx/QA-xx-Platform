@@ -8,7 +8,7 @@
       <div v-if="store.canManageOps" style="display: flex; gap: 8px">
         <el-dropdown @command="applyScheduleTemplate">
           <el-button :disabled="!store.currentProjectId" type="success" plain>
-            📚 插入实战巡检范例
+            插入巡检模板
           </el-button>
           <template #dropdown>
             <el-dropdown-menu>
@@ -21,6 +21,30 @@
         <el-button type="primary" :disabled="!store.currentProjectId" @click="openDialog()">新建定时任务</el-button>
       </div>
     </div>
+
+    <section class="v3-reserve-card" aria-label="V3 编排定时巡检预留说明">
+      <div class="v3-reserve-head">
+        <div class="v3-reserve-heading">
+          <span class="v3-reserve-pill">P1 预留</span>
+          <h3 class="v3-reserve-title">V3 编排定时巡检</h3>
+          <span class="v3-reserve-sub">当前列表仍为 V2 模块级巡检，可继续使用</span>
+        </div>
+        <span class="v3-reserve-state">reserved · 仅契约</span>
+      </div>
+      <p class="v3-reserve-desc">
+        当前页面的定时任务是 <b>V2 模块级巡检</b>（按测试套件触发，仍可正常使用）；V3 编排的定时触发、失败重跑、Webhook 通知与回写开关尚未接入。下方为预留契约要点，不代表已具备 V3 调度能力。
+      </p>
+      <ul class="v3-reserve-list">
+        <li><b>选择 V3 用例与 scope</b>：绑定环境，支持单用例内部编排范围（all / main）</li>
+        <li><b>Cron 调度</b>：APScheduler 按 Cron 触发，调用现有 run 引擎并写入 V3Run（trigger_type=schedule、task_id）</li>
+        <li><b>失败重跑与通知</b>：失败重跑策略 + Webhook 事件 <code>run_started / run_finished / run_failed</code></li>
+        <li><b>回写开关</b>：<code>write_back=false</code> 不改用例主状态、不计入日报；<code>true</code> 按现有口径回写</li>
+      </ul>
+      <div class="v3-reserve-foot">
+        <span>真实调度、V3 任务表 <code>v3_schedule_tasks</code> 与通知发送仍属后续迭代；本轮不提供可点击的 V3 定时任务入口。</span>
+        <router-link class="v3-reserve-link" to="/toolbox#adapters">查看 scheduler / webhook 适配器契约 →</router-link>
+      </div>
+    </section>
 
     <el-empty v-if="!store.currentProjectId" description="请先选择项目" />
 
@@ -243,7 +267,7 @@ function applyScheduleTemplate(key: string) {
     form.webhook_url = 'https://oapi.dingtalk.com/robot/send?access_token=demo-nightly-token'
     form.notify_on = 'on_failure'
   }
-  ElMessage.info('已自动填入巡检范例参数，确认套件与环境后点击「保存」即可生效')
+  ElMessage.info('已自动填入巡检模板参数，确认套件与环境后点击「保存」即可生效')
 }
 
 function openDialog(row?: any) {
@@ -316,3 +340,126 @@ async function handleTestWebhook() {
   }
 }
 </script>
+
+
+<style scoped>
+.v3-reserve-card {
+  position: relative;
+  margin-bottom: 14px;
+  padding: 13px 16px 12px;
+  border: 1px solid var(--qa-border);
+  border-left: 3px solid #6366f1;
+  border-radius: 12px;
+  background: var(--qa-surface);
+  background-image: linear-gradient(135deg, rgba(99, 102, 241, 0.07), rgba(99, 102, 241, 0) 58%);
+  box-shadow: var(--qa-shadow-sm);
+}
+.v3-reserve-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+.v3-reserve-heading { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.v3-reserve-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: #b45309;
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.3);
+  white-space: nowrap;
+}
+.v3-reserve-title { margin: 0; font-size: 14px; font-weight: 700; line-height: 1.5; color: var(--qa-text); }
+.v3-reserve-sub { font-size: 11.5px; color: var(--qa-muted); }
+.v3-reserve-state {
+  padding: 2px 8px;
+  border: 1px dashed var(--qa-border);
+  border-radius: 999px;
+  font-family: 'JetBrains Mono', Consolas, Monaco, monospace;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--qa-muted);
+  background: var(--qa-surface-subtle);
+  white-space: nowrap;
+}
+.v3-reserve-desc { margin: 0 0 8px; font-size: 12.5px; line-height: 1.72; color: var(--qa-muted); }
+.v3-reserve-desc b { color: var(--qa-text); font-weight: 700; }
+.v3-reserve-list {
+  margin: 0 0 9px;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px 18px;
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--qa-muted);
+}
+.v3-reserve-list li { position: relative; padding-left: 12px; }
+.v3-reserve-list li::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 8px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #818cf8;
+}
+.v3-reserve-list b { color: var(--qa-text); font-weight: 600; }
+.v3-reserve-card code {
+  font-family: 'JetBrains Mono', Consolas, Monaco, monospace;
+  font-size: 10.5px;
+  color: var(--qa-text);
+  background: var(--qa-surface-subtle);
+  border: 1px solid var(--qa-border);
+  border-radius: 4px;
+  padding: 0 4px;
+}
+.v3-reserve-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 14px;
+  flex-wrap: wrap;
+  padding-top: 8px;
+  border-top: 1px dashed var(--qa-border);
+  font-size: 11.5px;
+  line-height: 1.65;
+  color: var(--qa-muted);
+}
+.v3-reserve-foot > span { flex: 1 1 360px; min-width: 0; }
+.v3-reserve-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--el-color-primary);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.v3-reserve-link:hover { text-decoration: underline; }
+html.dark .v3-reserve-card {
+  border-color: #273449;
+  border-left-color: #818cf8;
+  background-image: linear-gradient(135deg, rgba(99, 102, 241, 0.16), rgba(17, 24, 39, 0) 58%);
+}
+html.dark .v3-reserve-pill { color: #fcd34d; background: rgba(180, 83, 9, 0.2); border-color: rgba(251, 191, 36, 0.32); }
+html.dark .v3-reserve-state { color: #94a3b8; border-color: #334155; background: rgba(30, 41, 59, 0.5); }
+html.dark .v3-reserve-link { color: #a5b4fc; }
+@media (max-width: 900px) {
+  .v3-reserve-list { grid-template-columns: 1fr; }
+}
+@media (max-width: 560px) {
+  .v3-reserve-card { padding: 11px 12px 10px; }
+  .v3-reserve-link { white-space: normal; }
+}
+</style>

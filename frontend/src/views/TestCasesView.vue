@@ -42,7 +42,7 @@
                   style="width: 230px"
                 />
                 <el-select v-model="sortBy" style="width: 175px">
-                  <el-option label="📚 按索书号 A→Z 编目" value="code_asc" />
+                  <el-option label="按模块编号 A→Z 排序" value="code_asc" />
                   <el-option label="🔥 按优先级 P0→P3" value="priority_asc" />
                   <el-option label="🚨 自动化失败优先" value="failed_first" />
                   <el-option label="🕒 按最近更新排序" value="updated_desc" />
@@ -1083,7 +1083,7 @@ function handleCommitValidatedImport() {
 
   importDialogVisible.value = false
   resetImportPreview()
-  ElMessage.success(`成功导入 ${importedCases} 条合规用例（自动按索书号建树归档），并自动编排 ${orchestratedApis} 个接口！`)
+  ElMessage.success(`成功导入 ${importedCases} 条合规用例（自动按模块编号建树归档），并自动编排 ${orchestratedApis} 个接口！`)
 }
 
 function openCreateDialog() {

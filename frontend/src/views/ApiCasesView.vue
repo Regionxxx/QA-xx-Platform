@@ -32,7 +32,7 @@
               </el-tag>
               <el-input v-model="kw" placeholder="搜索接口编号 / 名称 / URL..." clearable style="width: 215px" />
               <el-select v-model="sortBy" style="width: 175px">
-                <el-option label="📚 按索书号 A→Z 编目" value="code_asc" />
+                <el-option label="按模块编号 A→Z 排序" value="code_asc" />
                 <el-option label="🚨 异常/失败接口优先" value="failed_first" />
                 <el-option label="🗄️ 含 SQL 落库规则优先" value="sql_first" />
               </el-select>

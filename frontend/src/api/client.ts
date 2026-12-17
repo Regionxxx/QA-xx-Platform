@@ -155,4 +155,44 @@ export const api = {
       headers: { 'Content-Type': 'multipart/form-data' },
     })
   },
+
+  // V3.0 Automation Workbench (interfaces, orchestration, data-driven, report)
+  getV3Workspace: (projectId: number) =>
+    http.get<any, ApiResponse>(`/projects/${projectId}/v3-workspace`),
+  saveV3Workspace: (projectId: number, payload: any) =>
+    http.put<any, ApiResponse>(`/projects/${projectId}/v3-workspace`, { payload }),
+  resetV3Demo: (projectId: number) =>
+    http.post<any, ApiResponse>(`/projects/${projectId}/v3-workspace/reset-demo`, {}),
+  debugV3Interface: (projectId: number, interfaceId: string, payload: any) =>
+    http.post<any, ApiResponse>(`/projects/${projectId}/v3/interfaces/${interfaceId}/debug`, payload),
+  runV3Case: (projectId: number, caseId: string, payload: any) =>
+    http.post<any, ApiResponse>(`/projects/${projectId}/v3/cases/${caseId}/run`, payload),
+  markV3Case: (projectId: number, caseId: string, payload: { mark: string; note?: string }) =>
+    http.post<any, ApiResponse>(`/projects/${projectId}/v3/cases/${caseId}/mark`, payload),
+  listV3CaseRuns: (projectId: number, caseId: string, limit = 10) =>
+    http.get<any, ApiResponse>(`/projects/${projectId}/v3/cases/${caseId}/runs`, { params: { limit } }),
+  getV3Run: (projectId: number, runId: number) =>
+    http.get<any, ApiResponse>(`/projects/${projectId}/v3/runs/${runId}`),
+  getV3Report: (projectId: number, params?: { date?: string; module_id?: string; tester?: string }) =>
+    http.get<any, ApiResponse>(`/projects/${projectId}/v3/report`, { params: params || {} }),
+  previewV3Db: (projectId: number, payload: { sql: string; limit?: number }) =>
+    http.post<any, ApiResponse>(`/projects/${projectId}/v3/db/preview`, payload),
+  // V3.1 public components / adapters (JMeter, scheduler, webhook, screenshot reserved entries)
+  getV3Adapters: (projectId: number) =>
+    http.get<any, ApiResponse>(`/projects/${projectId}/v3/adapters`),
+  // V3.1 AI-MCP safe collaboration: manifest, proposal inbox, approval (admin/owner only)
+  getV3AiManifest: (projectId: number) =>
+    http.get<any, ApiResponse>(`/projects/${projectId}/v3/ai-mcp/manifest`),
+  listV3AiProposals: (projectId: number, params?: { status?: string }) =>
+    http.get<any, ApiResponse>(`/projects/${projectId}/v3/ai-mcp/proposals`, { params: params || {} }),
+  getV3AiProposal: (projectId: number, proposalId: number) =>
+    http.get<any, ApiResponse>(`/projects/${projectId}/v3/ai-mcp/proposals/${proposalId}`),
+  createV3AiProposal: (projectId: number, payload: any) =>
+    http.post<any, ApiResponse>(`/projects/${projectId}/v3/ai-mcp/proposals`, payload),
+  approveV3AiProposal: (projectId: number, proposalId: number, payload?: { note?: string }) =>
+    http.post<any, ApiResponse>(`/projects/${projectId}/v3/ai-mcp/proposals/${proposalId}/approve`, payload || {}),
+  rejectV3AiProposal: (projectId: number, proposalId: number, payload?: { reason?: string }) =>
+    http.post<any, ApiResponse>(`/projects/${projectId}/v3/ai-mcp/proposals/${proposalId}/reject`, payload || {}),
+  createV3AiDemoProposal: (projectId: number, payload: { requirement: string; base_case_id?: string; title?: string }) =>
+    http.post<any, ApiResponse>(`/projects/${projectId}/v3/ai-mcp/demo-proposal`, payload),
 }

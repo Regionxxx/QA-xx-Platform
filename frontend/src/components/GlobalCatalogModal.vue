@@ -11,7 +11,7 @@
     <template #header>
       <div class="catalog-header">
         <span class="catalog-badge">LIBRARY CATALOG</span>
-        <span class="catalog-title">测试资产图书馆 · 前台全局检索与 A-Z 索书号导览</span>
+        <span class="catalog-title">测试资产全局检索 · 用例 / 接口 / SQL / 缺陷</span>
         <span class="catalog-shortcut">Ctrl + K</span>
       </div>
     </template>
@@ -22,7 +22,7 @@
         v-model="query"
         size="large"
         clearable
-        placeholder="输入索书号 (BILL / ECS / IAM / MKT / OPS)、编号 (TC-* / API-* / BUG-*)、URL、SQL表名或责任开发..."
+        placeholder="输入模块编号 (BILL / ECS / IAM / MKT / OPS)、用例/接口/缺陷编号、URL、SQL 表名或责任人..."
       >
         <template #prefix>
           <span style="font-size: 16px; margin-right: 4px">🔍</span>
@@ -47,8 +47,8 @@
       <!-- A-Z Module Call-Number Bookshelf -->
       <div v-if="!query.trim() && (activeCat === 'all' || activeCat === 'module')" class="shelf-section">
         <div class="sec-heading">
-          <span>📚 A-Z 业务模块索书号导航架（按字母序编目）</span>
-          <span class="sec-tip">点击模块书架直达该分馆资产</span>
+          <span>业务模块导航（按模块编号排序）</span>
+          <span class="sec-tip">点击模块直达该模块资产</span>
         </div>
         <div class="shelf-grid">
           <div
@@ -79,7 +79,7 @@
       <div class="results-section">
         <div class="sec-heading">
           <span>🗂️ 馆藏编目索引 ({{ filteredResults.length }} 条匹配)</span>
-          <span class="sec-tip">均按「索书号 A→Z · 标准编号」有序排列</span>
+          <span class="sec-tip">按标准编号有序排列</span>
         </div>
 
         <el-empty v-if="filteredResults.length === 0" description="未检索到匹配的测试资产，请尝试搜索 BILL、t_cloud_orders、王工 或 P0" :image-size="68" />
@@ -295,7 +295,7 @@ const categories = computed(() => {
   const list = allEntries.value
   return [
     { key: 'all' as const, label: '全部馆藏', count: list.length },
-    { key: 'module' as const, label: '📚 模块索书架', count: list.filter((i) => i.kind === 'module').length },
+    { key: 'module' as const, label: '业务模块', count: list.filter((i) => i.kind === 'module').length },
     { key: 'case' as const, label: '📘 测试用例', count: list.filter((i) => i.kind === 'case').length },
     { key: 'api' as const, label: '🔌 接口编排', count: list.filter((i) => i.kind === 'api').length },
     { key: 'sql' as const, label: '🗄️ SQL落库校验', count: list.filter((i) => i.kind === 'sql').length },

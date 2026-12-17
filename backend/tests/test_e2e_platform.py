@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -18,7 +19,7 @@ if str(_REPO_ROOT) not in sys.path:
 if str(_BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(_BACKEND_DIR))
 
-_TEST_DB = _BACKEND_DIR / "test_qa_platform.db"
+_TEST_DB = Path(tempfile.mkdtemp(prefix="qa_regression_")) / "test.db"
 if _TEST_DB.exists():
     _TEST_DB.unlink()
 
@@ -241,19 +242,21 @@ def test_full_platform_e2e_flow(client: TestClient, sut_base_url: str):
         headers=auth_headers,
     )
     assert imp.status_code == 200
-    assert imp.json()["data"]["created"] == 5
+    expected_count = 5 + 8  # original demo operations plus V3 membership flow
+    assert imp.json()["data"]["created"] == expected_count
 
-    # Re-importing without overwrite should skip all 5
+    # Re-importing without overwrite should skip every operation
     imp2 = client.post(
         f"/api/v1/projects/{p2_id}/api-cases/import-openapi",
         json={"spec": openapi_spec, "path_prefix": "/api/v1/demo", "overwrite": False},
         headers=auth_headers,
     )
-    assert imp2.json()["data"]["skipped"] == 5
+    assert imp2.json()["data"]["skipped"] == expected_count
 
     imported_cases = client.get(f"/api/v1/projects/{p2_id}/api-cases", headers=auth_headers).json()["data"]
     paths = {c["path"] for c in imported_cases}
     assert "/api/v1/demo/orders/{{order_id}}" in paths
+    assert len([path for path in paths if path.startswith("/api/v1/demo/v3/")]) == 8
 
     # 9. Test Phase 2 Scheduled Task + Webhook Alert + Dashboard Trend
     wh_url = f"{sut_base_url}/webhook"
@@ -294,7 +297,7 @@ def test_full_platform_e2e_flow(client: TestClient, sut_base_url: str):
     assert len(dash2["trend"]) >= 2
 
     dash_p2 = client.get(f"/api/v1/dashboard/summary?project_id={p2_id}", headers=auth_headers).json()["data"]
-    assert dash_p2["case_count"] == 5
+    assert dash_p2["case_count"] == expected_count
     assert dash_p2["report_count"] == 0
 
     # 10. Test Phase 4 Performance Load Test + Locustfile Export

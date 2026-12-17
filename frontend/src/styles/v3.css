@@ -1,0 +1,102 @@
+/* V3.0 Automation Workbench shared visual tokens */
+.v3-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 18px;
+  border: 1px solid transparent;
+  white-space: nowrap;
+}
+.v3-status-pill::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.85;
+}
+.v3-status-pill.is-auto-passed { color: #15803d; background: #dcfce7; border-color: #bbf7d0; }
+.v3-status-pill.is-manual-passed { color: #0f766e; background: #ccfbf1; border-color: #99f6e4; }
+.v3-status-pill.is-orchestrating { color: #4338ca; background: #e0e7ff; border-color: #c7d2fe; }
+.v3-status-pill.is-not-started { color: #64748b; background: #f1f5f9; border-color: #e2e8f0; }
+.v3-status-pill.is-failed { color: #b91c1c; background: #fee2e2; border-color: #fecaca; }
+.v3-status-pill.is-blocked { color: #b45309; background: #fef3c7; border-color: #fde68a; }
+.v3-status-pill.is-needs-retest { color: #9a3412; background: #ffedd5; border-color: #fed7aa; }
+.v3-prio {
+  display: inline-flex;
+  align-items: center;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 5px;
+  line-height: 17px;
+}
+.v3-prio.p0 { color: #b91c1c; background: #fee2e2; }
+.v3-prio.p1 { color: #b45309; background: #fef3c7; }
+.v3-prio.p2 { color: #475569; background: #e2e8f0; }
+.v3-tag {
+  display: inline-flex;
+  align-items: center;
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: 5px;
+  line-height: 17px;
+  color: var(--qa-muted);
+  background: var(--qa-surface-subtle);
+  border: 1px solid var(--qa-border);
+}
+.v3-method {
+  display: inline-flex;
+  align-items: center;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  padding: 1px 5px;
+  border-radius: 4px;
+  line-height: 16px;
+  font-family: 'JetBrains Mono', Consolas, monospace;
+}
+.v3-method.m-get { color: #0369a1; background: #e0f2fe; }
+.v3-method.m-post { color: #15803d; background: #dcfce7; }
+.v3-method.m-put { color: #b45309; background: #fef3c7; }
+.v3-method.m-patch { color: #7e22ce; background: #f3e8ff; }
+.v3-method.m-delete { color: #b91c1c; background: #fee2e2; }
+.v3-mono { font-family: 'JetBrains Mono', Consolas, Monaco, monospace; font-size: 12px; }
+.v3-muted { color: var(--qa-muted); }
+.v3-section-label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--qa-muted);
+}
+.v3-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 36px 16px;
+  color: var(--qa-muted);
+  font-size: 13px;
+  text-align: center;
+}
+html.dark .v3-status-pill.is-auto-passed { color: #86efac; background: rgba(22, 163, 74, 0.16); border-color: rgba(74, 222, 128, 0.3); }
+html.dark .v3-status-pill.is-manual-passed { color: #5eead4; background: rgba(13, 148, 136, 0.16); border-color: rgba(45, 212, 191, 0.3); }
+html.dark .v3-status-pill.is-orchestrating { color: #a5b4fc; background: rgba(79, 70, 229, 0.2); border-color: rgba(129, 140, 248, 0.32); }
+html.dark .v3-status-pill.is-not-started { color: #94a3b8; background: rgba(71, 85, 105, 0.26); border-color: rgba(100, 116, 139, 0.34); }
+html.dark .v3-status-pill.is-failed { color: #fca5a5; background: rgba(185, 28, 28, 0.18); border-color: rgba(248, 113, 113, 0.34); }
+html.dark .v3-status-pill.is-blocked { color: #fcd34d; background: rgba(180, 83, 9, 0.2); border-color: rgba(251, 191, 36, 0.32); }
+html.dark .v3-status-pill.is-needs-retest { color: #fdba74; background: rgba(154, 52, 18, 0.22); border-color: rgba(251, 146, 60, 0.34); }
+html.dark .v3-prio.p0 { color: #fca5a5; background: rgba(185, 28, 28, 0.2); }
+html.dark .v3-prio.p1 { color: #fcd34d; background: rgba(180, 83, 9, 0.2); }
+html.dark .v3-prio.p2 { color: #cbd5e1; background: rgba(71, 85, 105, 0.34); }
+html.dark .v3-method.m-get { color: #7dd3fc; background: rgba(3, 105, 161, 0.24); }
+html.dark .v3-method.m-post { color: #86efac; background: rgba(21, 128, 61, 0.24); }
+html.dark .v3-method.m-put { color: #fcd34d; background: rgba(180, 83, 9, 0.24); }
+html.dark .v3-method.m-patch { color: #d8b4fe; background: rgba(126, 34, 206, 0.24); }
+html.dark .v3-method.m-delete { color: #fca5a5; background: rgba(185, 28, 28, 0.24); }

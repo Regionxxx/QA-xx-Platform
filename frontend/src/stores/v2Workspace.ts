@@ -127,6 +127,30 @@ export interface EvidenceSnapshot {
   responseBody: any
   assertionDiff: string
   sqlEvidence?: SqlCheckExecutionLog[]
+  // ---- V3.1 可观测性 / 证据闭环可选扩展字段（全部可选，旧 V2 证据无需迁移） ----
+  source?: 'v2' | 'v3' | string
+  v3RunId?: number | string | null
+  v3CaseId?: string
+  v3NodeId?: string
+  v3NodeAlias?: string
+  v3NodeOpName?: string
+  failureCategory?: string
+  failureCategoryLabel?: string
+  failureReason?: string
+  v3Failure?: Record<string, any>
+  v3Assertions?: any[]
+  logs?: any[]
+  logsTotal?: number
+  screenshots?: EvidenceScreenshot[]
+  runMeta?: Record<string, any>
+  userInfo?: { id?: number | string | null; username?: string; name?: string; role?: string }
+  reportRemark?: string
+}
+
+export interface EvidenceScreenshot {
+  label: string
+  mime: string
+  dataUrl: string
 }
 
 export interface TriageFailureItem {
@@ -942,7 +966,7 @@ export const useV2WorkspaceStore = defineStore('v2Workspace', {
       state.defects.filter((b: DefectItem) => !['closed', 'rejected'].includes(b.status)).length,
   },
   actions: {
-    persist(projectId?: number | null) {
+    persist(projectId?: number | null, immediate = false) {
       const payload = {
         dbConnections: this.dbConnections,
         modules: this.modules,
@@ -956,6 +980,7 @@ export const useV2WorkspaceStore = defineStore('v2Workspace', {
       const pid = projectId || Number(localStorage.getItem('qa_current_project_id') || 0)
       if (pid && localStorage.getItem('qa_token')) {
         if (_syncTimer) clearTimeout(_syncTimer)
+        if (immediate) return api.saveV2Workspace(pid, payload)
         _syncTimer = setTimeout(() => {
           api.saveV2Workspace(pid, payload).catch(() => {
             // keep localStorage cache if offline
@@ -964,11 +989,17 @@ export const useV2WorkspaceStore = defineStore('v2Workspace', {
       }
     },
 
-    async syncFromBackend(projectId?: number | null) {
+    async syncFromBackend(projectId?: number | null, strict = false) {
       const pid = projectId || Number(localStorage.getItem('qa_current_project_id') || 0)
-      if (!pid || !localStorage.getItem('qa_token')) return
+      if (!pid || !localStorage.getItem('qa_token')) {
+        if (strict) throw new Error('缺少项目或登录信息，无法同步缺陷中心')
+        return
+      }
       try {
         const res = await api.getV2Workspace(pid)
+        if (strict && !(res.data?.has_saved === false || (res.data?.has_saved && res.data.payload?.modules?.length))) {
+          throw new Error('缺陷中心数据不完整，请刷新后重试')
+        }
         if (res.data?.has_saved && res.data.payload?.modules?.length) {
           const p = res.data.payload
           this.dbConnections = p.dbConnections || this.dbConnections
@@ -983,7 +1014,8 @@ export const useV2WorkspaceStore = defineStore('v2Workspace', {
           // First time for this project: persist initial rich library seed to backend DB!
           this.persist(pid)
         }
-      } catch {
+      } catch (err) {
+        if (strict) throw err
         // fallback to local seed
       }
     },

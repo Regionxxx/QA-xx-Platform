@@ -42,7 +42,7 @@ async def init_db() -> None:
     from sqlalchemy import select
     from app.core.security import hash_password
     from app.models import entities  # noqa: F401
-    from app.models.entities import User
+    from app.models.entities import User, V3DemoSeedUser
 
     logger = logging.getLogger(__name__)
 
@@ -113,6 +113,26 @@ async def init_db() -> None:
             )
 
     async with AsyncSessionLocal() as session:
+        # V3 demo target: preset candidate users for runtime dynamic extraction demos.
+        try:
+            from sqlalchemy import func
+
+            seed_count = (await session.execute(select(func.count(V3DemoSeedUser.id)))).scalar() or 0
+            if seed_count == 0:
+                for i in range(1, 21):
+                    session.add(
+                        V3DemoSeedUser(
+                            phone=f"139{10000000 + i:08d}",
+                            id_no=f"11010119900101{i:04d}",
+                            name=f"巡检用户{i:02d}",
+                            status="READY",
+                        )
+                    )
+                await session.commit()
+        except Exception:
+            await session.rollback()
+            logger.exception("Failed to seed V3 demo candidate users")
+
         has_admin = (await session.execute(select(User).where(User.role == "admin").limit(1))).scalar_one_or_none()
         if not has_admin:
             # Enterprise bootstrap: create initial admin from env vars if provided
