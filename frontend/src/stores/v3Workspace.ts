@@ -27,6 +27,7 @@ export interface V3Interface {
   path: string
   headers: Record<string, any>
   query: Record<string, any>
+  transfer?: Record<string, any>
   body_type?: string
   body: any
   assertions: any[]
@@ -638,6 +639,7 @@ export const useV3WorkspaceStore = defineStore('v3Workspace', {
         path: data.path || '/',
         headers: data.headers || {},
         query: data.query || {},
+        transfer: data.transfer,
         body_type: data.body_type || 'json',
         body: data.body !== undefined ? data.body : null,
         assertions: data.assertions || [],

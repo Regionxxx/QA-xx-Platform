@@ -42,7 +42,7 @@
         </el-form-item>
         <el-form-item label="请求方法" required>
           <el-select v-model="form.method" style="width: 100%">
-            <el-option v-for="m in ['GET', 'POST', 'PUT', 'PATCH', 'DELETE']" :key="m" :label="m" :value="m" />
+            <el-option v-for="m in ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']" :key="m" :label="m" :value="m" />
           </el-select>
         </el-form-item>
         <el-form-item label="请求路径" required>
@@ -79,7 +79,8 @@
             </div>
             <div v-for="(row, idx) in form.query" :key="'q' + idx" class="kv-row">
               <el-input v-model="row.key" placeholder="参数名" style="width: 210px" />
-              <el-input v-model="row.value" placeholder="参数值，支持变量" />
+              <el-input v-model="row.value" placeholder="支持变量，同名可重复" :disabled="row.value===null" />
+              <el-checkbox :model-value="row.value===null" @change="row.value=row.value===null?'':null">省略</el-checkbox>
               <el-button text type="danger" @click="form.query.splice(idx, 1)"><el-icon><Delete /></el-icon></el-button>
             </div>
             <div v-if="!form.query.length" class="kv-empty">未配置 Query 参数</div>
@@ -91,13 +92,16 @@
                 <el-radio-group v-model="form.body_type" size="small" @change="onBodyTypeChange">
                   <el-radio-button label="json">JSON</el-radio-button>
                   <el-radio-button label="form">表单</el-radio-button>
+                  <el-radio-button label="multipart">文件表单</el-radio-button>
                   <el-radio-button label="raw">Raw</el-radio-button>
                   <el-radio-button label="none">无请求体</el-radio-button>
                 </el-radio-group>
               </div>
             </div>
+            <div v-if="form.body_type === 'form'" class="kv-empty">数组按同名字段发送，空字符串保留，null 省略。</div>
+            <HttpParts v-if="form.body_type === 'multipart'" :rows="form.parts" :pid="store.projectId" />
             <V3BodyEditor
-              v-if="form.body_type !== 'none'"
+              v-else-if="form.body_type !== 'none'"
               v-model="form.bodyText"
               :body-type="form.body_type"
               :rows="8"
@@ -107,6 +111,37 @@
           </div>
         </el-tab-pane>
 
+        <el-tab-pane label="传输与轮询" name="transfer">
+          <el-form label-width="130px">
+            <el-form-item label="单次超时 (ms)"><el-input-number v-model="form.transfer.timeout_ms" :min="100" :max="120000" /></el-form-item>
+            <el-form-item label="请求策略">
+              <el-checkbox v-model="form.transfer.encode_path">按路径段编码变量</el-checkbox>
+              <el-checkbox v-model="form.transfer.follow" :disabled="!['GET','HEAD'].includes(form.method)">同源跳转（最多 3 次）</el-checkbox>
+            </el-form-item>
+            <el-form-item label="响应处理">
+              <el-radio-group v-model="form.transfer.mode">
+                <el-radio-button label="auto">文本 / JSON · 2 MiB</el-radio-button>
+                <el-radio-button label="file">文件校验 · 32 MiB</el-radio-button>
+              </el-radio-group>
+            </el-form-item>
+            <el-form-item v-if="form.transfer.mode==='file'" label="预期 MIME">
+              <el-input v-model="form.transfer.mime" placeholder="如 application/pdf，空白表示不限定类型" />
+              记录文件名、字节数和 SHA-256，不保存下载正文。空文件、HTML 和 JSON 将判失败。
+            </el-form-item>
+            <el-divider content-position="left">异步任务查询 · 仅 GET，提交请求不会自动重发</el-divider>
+            <template v-if="form.method==='GET' && form.transfer.mode!=='file'">
+              <el-form-item label="状态 JSONPath"><el-input v-model.trim="form.transfer.poll_path" placeholder="如 $.status，留空关闭轮询" /></el-form-item>
+              <template v-if="form.transfer.poll_path">
+                <el-form-item v-for="item in [['pending','处理中'],['success','成功'],['failure','失败']]" :key="item[0]" :label="item[1]">
+                  <el-input v-model="form.transfer[item[0]]" placeholder="多个状态用英文逗号分隔，遇到未知状态立即停止" />
+                </el-form-item>
+                <el-form-item label="最多查询次数"><el-input-number v-model="form.transfer.attempts" :min="1" :max="20" /></el-form-item>
+                <el-form-item label="间隔 (ms)"><el-input-number v-model="form.transfer.interval_ms" :min="100" :max="60000" /></el-form-item>
+                <el-form-item label="总时限 (ms)"><el-input-number v-model="form.transfer.deadline_ms" :min="100" :max="120000" /></el-form-item>
+              </template>
+            </template>
+          </el-form>
+        </el-tab-pane>
         <el-tab-pane label="断言与 SQL 校验" name="assertions">
           <div class="form-section">
             <div class="section-head">
@@ -119,15 +154,21 @@
                 <el-option label="JSONPath" value="jsonpath" />
                 <el-option label="SQL 校验" value="sql" />
                 <el-option label="响应文本包含" value="body_contains" />
+                <el-option label="响应头" value="header" />
+                <el-option label="文件名" value="filename" />
+                <el-option label="字节数" value="size" />
+                <el-option label="内容类型" value="mime" />
+                <el-option label="SHA-256" value="sha256" />
                 <el-option label="响应耗时(ms)" value="response_time" />
               </el-select>
               <el-select v-model="a.operator" style="width: 104px">
                 <el-option v-for="op in operatorOptions" :key="op.value" :label="op.label" :value="op.value" />
               </el-select>
+              <el-input v-if="a.type === 'header'" v-model="a.expr" placeholder="响应头名称" style="width: 160px" />
               <el-input v-if="a.type === 'jsonpath'" v-model="a.expr" placeholder="JSONPath，如 $.data.status" style="width: 190px" />
               <el-input v-else-if="a.type === 'sql'" v-model="a.sql" placeholder="只读 SELECT，如 SELECT COUNT(*) AS cnt FROM ..." style="flex: 1; min-width: 220px" />
-              <el-input v-else-if="a.type === 'body_contains'" v-model="a.expected" placeholder="期望包含的文本" style="flex: 1" />
-              <el-input v-else v-model="a.expected" placeholder="期望值，如 200 / 0 / PAID" style="width: 170px" />
+              <el-input v-else-if="a.type === 'body_contains'" v-model="a.expectedRaw" placeholder="期望包含的文本" style="flex: 1" />
+              <el-input v-else v-model="a.expectedRaw" placeholder="期望值，如 200 / 0 / PAID" style="width: 170px" />
               <el-input v-if="a.type === 'sql'" v-model="a.label" placeholder="校验说明（可选）" style="width: 150px" />
               <el-button text type="danger" @click="form.assertions.splice(idx, 1)"><el-icon><Delete /></el-icon></el-button>
             </div>
@@ -209,6 +250,7 @@ const emit = defineEmits<{
   (e: 'saved', interfaceId: string): void
 }>()
 
+import HttpParts from './HttpParts.vue'
 import MockScenes from './MockScenes.vue'
 const store = useV3WorkspaceStore()
 const isEdit = computed(() => Boolean(props.interfaceId && store.interfaces.some((i) => i.id === props.interfaceId)))
@@ -220,7 +262,10 @@ const importText = ref('')
 const headerValuePlaceholder = 'Value，如 Bearer {{nodes.xxx.token}}'
 const bodyPlaceholder = '{\n  "phone": "{{data.phone}}"\n}'
 
+const defaults = () => ({ timeout_ms: 30000, mode: 'auto', encode_path: false, follow: false, mime: '',
+  poll_path: '', success: 'DONE', pending: 'PENDING,RUNNING', failure: 'FAILED', attempts: 5, interval_ms: 1000, deadline_ms: 30000 })
 const form = reactive<any>({
+  transfer: defaults(), parts: [],
   op_name: '',
   module_id: null as string | null,
   summary: '',
@@ -251,14 +296,15 @@ function moduleName(id: string | null) {
   return id ? moduleLabel(store.modules, id) : '未分组'
 }
 
-function rowsFromObject(obj: any): Array<{ key: string; value: string }> {
-  return Object.keys(obj || {}).map((k) => ({ key: k, value: String(obj[k] ?? '') }))
+function rowsFromObject(obj: any): Array<{ key: string; value: string | null }> {
+  return Object.keys(obj || {}).flatMap(key => [obj[key]].flat().map(value => ({ key, value: value == null ? null : String(value) })))
 }
 
 function rowsToObject(rows: Array<{ key: string; value: string }>): Record<string, string> {
-  const out: Record<string, string> = {}
-  rows.forEach((r) => {
-    if (r.key && r.key.trim()) out[r.key.trim()] = r.value ?? ''
+  const out: Record<string, any> = Object.create(null)
+  rows.forEach(({key, value}) => {
+    const k = key.trim()
+    if (k) out[k] = k in out ? [out[k], value].flat() : value
   })
   return out
 }
@@ -361,6 +407,8 @@ const templateTitles: Record<string, string> = {
 }
 
 function setFromInterface(iface: any) {
+  form.transfer = { ...defaults(), ...iface.transfer }
+  form.parts = iface.body_type === 'multipart' && Array.isArray(iface.body) ? iface.body.map((x:any)=>({...x})) : []
   form.op_name = iface.op_name || ''
   form.module_id = iface.module_id || null
   form.summary = iface.summary || ''
@@ -448,6 +496,10 @@ function onAssertionTypeChange(a: any) {
   } else if (a.type === 'response_time') {
     a.operator = 'lte'
     a.expectedRaw = '3000'
+  } else {
+    a.operator = 'eq'
+    a.expectedRaw = ''
+    a.expr = ''
   }
 }
 
@@ -474,12 +526,12 @@ function buildAssertions(): any[] {
       type: a.type,
       operator: a.operator || 'eq',
     }
-    if (a.type === 'jsonpath') out.expr = a.expr
+    if (['header','jsonpath'].includes(a.type)) out.expr = a.expr
     if (a.type === 'sql') {
       out.sql = a.sql
       out.label = a.label || 'SQL 落库校验'
     }
-    if (a.type === 'body_contains') {
+    if (['body_contains','header','filename','mime','sha256'].includes(a.type)) {
       out.expected = String(a.expectedRaw ?? '')
     } else {
       out.expected = inputToExpected(a.type, a.expectedRaw, out.operator)
@@ -515,7 +567,8 @@ async function save() {
   }
   let body: any = null
   try {
-    body = parseBodyText(form.body_type, form.bodyText)
+    if (form.body_type === 'multipart' && (!form.parts.length || form.parts.some((r:any)=>!r.name.trim() || (r.kind==='file' && !r.value)))) throw Error('请补全表单字段和文件版本')
+    body = form.body_type === 'multipart' ? form.parts.map((r:any)=>({...r})) : parseBodyText(form.body_type, form.bodyText)
   } catch (e: any) {
     ElMessage.error(e.message)
     return
@@ -533,6 +586,8 @@ async function save() {
     path: form.path.trim(),
     headers: rowsToObject(form.headers),
     query: rowsToObject(form.query),
+    transfer: { ...form.transfer, follow: ['GET','HEAD'].includes(form.method) && form.transfer.follow,
+      poll_path: form.method === 'GET' && form.transfer.mode==='auto' ? form.transfer.poll_path : '' },
     body_type: form.body_type,
     body,
     assertions,

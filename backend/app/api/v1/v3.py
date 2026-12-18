@@ -95,7 +95,7 @@ def _now_iso() -> str:
 
 
 def _iface_behavior(iface: Dict[str, Any]) -> str:
-    keys = ("method", "path", "headers", "query", "body", "body_type", "assertions", "extractors")
+    keys = ("method", "path", "headers", "query", "body", "body_type", "transfer", "assertions", "extractors")
     return json.dumps({k: iface.get(k) for k in keys}, sort_keys=True, ensure_ascii=False, default=str)
 
 
@@ -472,6 +472,10 @@ async def debug_v3_interface(
     iface = next((i for i in payload.get("interfaces", []) if str(i.get("id")) == str(interface_id)), None)
     if not iface:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="接口不存在")
+    if iface.get("body_type") == "multipart":
+        from app.api.v1.records import access
+        await access(project_id, current_user, db)
+        env.http_project = project_id
     result = await debug_interface(iface, body.overrides or {}, env, body.data or {})
     passed = result.get("status") == "passed"
     last_debug = {
@@ -518,6 +522,11 @@ async def run_v3_case(
     if body.mode not in ("single", "batch"):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="mode 仅支持 single 或 batch")
     case = copy.deepcopy(case)
+    used = {n.get("interface_id") for n in case["orchestration"]["nodes"]}
+    if any(i.get("id") in used and i.get("body_type") == "multipart" for i in payload.get("interfaces", [])):
+        from app.api.v1.records import access
+        await access(project_id, current_user, db)
+        env.http_project = project_id
     case["_inputs"] = body.inputs
     case["_catalogs"] = {}
     case["_journal"] = None

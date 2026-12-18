@@ -102,12 +102,13 @@
             <div class="field-label-row">
               <span class="field-label">请求体</span>
               <span v-if="isOverridden('body')" class="override-chip">本节点覆盖</span>
-              <span class="body-type-tag">{{ cfg.body_type === 'json' ? 'JSON' : cfg.body_type === 'form' ? 'FORM' : cfg.body_type === 'raw' ? 'RAW' : '无请求体' }}</span>
+              <span class="body-type-tag">{{ cfg.body_type === 'json' ? 'JSON' : cfg.body_type === 'form' ? 'FORM' : cfg.body_type === 'raw' ? 'RAW' : cfg.body_type === 'multipart' ? '文件表单' : '无请求体' }}</span>
               <span class="field-grow"></span>
               <button v-if="isOverridden('body')" type="button" class="link-btn" @click="resetOverride('body')">恢复继承</button>
             </div>
+            <pre v-if="cfg.body_type==='multipart'" class="code-block">{{ prettyJson(cfg.body) }}</pre>
             <V3BodyEditor
-              v-if="cfg.body_type !== 'none'"
+              v-else-if="cfg.body_type !== 'none'"
               :key="node.id"
               v-model="bodyDraft"
               :body-type="cfg.body_type"
@@ -132,7 +133,7 @@
       <el-tab-pane label="校验与执行" name="logic">
         <div class="insp-scroll">
           <div class="field-block">
-            <div class="field-label-row"><span class="field-label">节点执行设置</span><span class="field-note">P0：前置延时 + 断言轮询重试</span></div>
+            <div class="field-label-row"><span class="field-label">节点执行设置</span><span class="field-note">前置延时与查询重试</span></div>
             <div class="exec-grid">
               <div class="exec-item">
                 <span>前置延时 (ms)</span>
@@ -140,11 +141,11 @@
               </div>
               <div class="exec-item">
                 <span>最大重试次数</span>
-                <el-input-number :model-value="Number(node.retry_count || 0)" :min="0" :max="10" size="small" controls-position="right" style="width: 130px" @update:model-value="(v: any) => updateNodeField({ retry_count: Number(v) || 0 })" />
+                <el-input-number :disabled="!canRetry" :model-value="Number(node.retry_count || 0)" :min="0" :max="10" size="small" controls-position="right" style="width: 130px" @update:model-value="(v: any) => updateNodeField({ retry_count: Number(v) || 0 })" />
               </div>
               <div class="exec-item">
                 <span>重试间隔 (ms)</span>
-                <el-input-number :model-value="Number(node.retry_interval_ms || 1000)" :min="100" :max="60000" :step="100" size="small" controls-position="right" style="width: 130px" @update:model-value="(v: any) => updateNodeField({ retry_interval_ms: Number(v) || 1000 })" />
+                <el-input-number :disabled="!canRetry" :model-value="Number(node.retry_interval_ms || 1000)" :min="100" :max="60000" :step="100" size="small" controls-position="right" style="width: 130px" @update:model-value="(v: any) => updateNodeField({ retry_interval_ms: Number(v) || 1000 })" />
               </div>
               <div class="exec-item">
                 <span>预期失败节点</span>
@@ -153,9 +154,10 @@
             </div>
             <div class="warn-banner">
               <el-icon><Warning /></el-icon>
-              <span>断言轮询重试建议仅用于查询类或幂等接口；对创建订单、注册用户等非幂等写接口开启重试可能产生重复数据。</span>
+              <span v-if="iface?.transfer?.poll_path">使用接口状态轮询 · {{ iface.transfer.poll_path }} · 最多 {{ iface.transfer.attempts }} 次 · 总时限 {{ iface.transfer.deadline_ms }} ms</span>
+              <span v-else-if="canRetry">每次重试都会重新发送查询，断言通过即停止。预期拒绝请显式断言状态码。</span>
+              <span v-else>此方法仅发送一次。如需等待处理完成，请连接独立 GET 节点并配置状态轮询。</span>
             </div>
-            <div class="field-note">节点失败时，会先按间隔重试；任意一次全部断言通过即提前通过；重试耗尽才判定失败。预期失败需由断言声明（如期望状态码 403）。</div>
           </div>
 
           <div class="field-block">
@@ -281,6 +283,9 @@
               </el-collapse-item>
               <el-collapse-item title="响应" name="response">
                 <template v-if="nodeResult.response && nodeResult.response.status_code">
+                  <details v-if="nodeResult.response.transfer"><summary>传输详情 · {{ nodeResult.response.transfer.size }} 字节</summary>
+                    <pre class="code-block v3-evidence-pre">{{ prettyJson(nodeResult.response.transfer) }}</pre>
+                  </details>
                   <div class="evidence-kv"><span>状态码</span><b class="v3-mono">{{ nodeResult.response.status_code }}</b></div>
                   <div v-if="nodeResult.response.json !== null && nodeResult.response.json !== undefined" class="evidence-sub">响应 JSON</div>
                   <pre v-if="nodeResult.response.json !== null && nodeResult.response.json !== undefined" class="code-block v3-evidence-pre">{{ prettyJson(nodeResult.response.json) }}</pre>
@@ -386,6 +391,7 @@ async function useReal(){
 }
 const iface = computed<V3Interface | undefined>(() => (node.value ? store.interfacesById[node.value.interface_id] : undefined))
 const cfg = computed(() => effectiveNodeConfig(node.value as V3Node, iface.value))
+const canRetry = computed(() => ['GET','HEAD','OPTIONS'].includes(cfg.value.method) && !iface.value?.transfer?.poll_path)
 const debugStatusLabel = computed(() => {
   const st = iface.value?.debug_status || 'undebugged'
   return st === 'debugged' ? '已调试' : st === 'needs_debug' ? '需重新调试' : '未调试'
@@ -396,8 +402,8 @@ const debugPillClass = computed(() => {
 })
 
 const aliasDraft = ref('')
-const headersDraft = ref<Array<{ key: string; value: string }>>([])
-const queryDraft = ref<Array<{ key: string; value: string }>>([])
+const headersDraft = ref<Array<{ key: string; value: string | null }>>([])
+const queryDraft = ref<Array<{ key: string; value: string | null }>>([])
 const bodyDraft = ref('')
 const lastFocusedEl = ref<HTMLElement | null>(null)
 const valuePlaceholder = '值，支持变量'
@@ -406,8 +412,8 @@ const dynamicFnExample = '{{$random_digits(8)}}'
 
 let resetting = false
 
-function rowsFrom(obj: any): Array<{ key: string; value: string }> {
-  return Object.keys(obj || {}).map((k) => ({ key: k, value: String(obj[k] ?? '') }))
+function rowsFrom(obj: any): Array<{ key: string; value: string | null }> {
+  return Object.keys(obj || {}).flatMap(key => [obj[key]].flat().map(value => ({ key, value: value == null ? null : String(value) })))
 }
 
 function resetDrafts() {
@@ -593,9 +599,10 @@ function applyHeaders() {
 
 function applyQuery() {
   if (!node.value || resetting) return
-  const map: Record<string, string> = {}
-  queryDraft.value.forEach((r) => {
-    if (r.key.trim()) map[r.key.trim()] = r.value ?? ''
+  const map: Record<string, any> = Object.create(null)
+  queryDraft.value.forEach(({key, value}) => {
+    const k = key.trim()
+    if (k) map[k] = k in map ? [map[k], value].flat() : value
   })
   setOverride('query', normalizeMap(map, iface.value?.query || {}))
 }

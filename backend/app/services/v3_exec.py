@@ -18,7 +18,8 @@ import httpx
 from sqlalchemy import text
 
 from app.core.database import AsyncSessionLocal
-from app.core.url_guard import validate_outbound_url
+from urllib.parse import quote
+from app.services.http_transfer import exchange as _do_http_request
 from engine.api_runner.assertions import _compare
 from engine.api_runner.context import extract_jsonpath, render_template
 from app.services.v3_triage import analyze_run_failures
@@ -161,7 +162,7 @@ def _mask_log_value(value: Any, _depth: int = 0) -> Any:
     if isinstance(value, dict):
         masked: Dict[str, Any] = {}
         for key, val in value.items():
-            if _is_log_secret_key(key):
+            if _is_log_secret_key(key) or (key == "value" and _is_log_secret_key(value.get("name"))):
                 masked[str(key)] = _LOG_MASK
             else:
                 masked[str(key)] = _mask_log_value(val, _depth + 1)
@@ -434,7 +435,10 @@ def collect_data_fields(node: Dict[str, Any], interface: Optional[Dict[str, Any]
 def _render_config(cfg: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
     return {
         "method": cfg["method"],
-        "path": str(render_value(cfg["path"], context)),
+        "path": (_VAR_RE.sub(lambda m: quote(str(render_value(m.group(), context)), safe=""),
+                             cfg["path"].split("?", 1)[0]) +
+                 (str(render_value("?" + cfg["path"].split("?", 1)[1], context)) if "?" in cfg["path"] else "")
+                 if cfg.get("encode_path") else str(render_value(cfg["path"], context))),
         "headers": {str(k): render_value(v, context) for k, v in cfg["headers"].items()},
         "query": {str(k): render_value(v, context) for k, v in cfg["query"].items()},
         "body": render_value(cfg["body"], context),
@@ -709,56 +713,22 @@ def _build_headers(env_hdrs: Dict[str, Any], iface_hdrs: Dict[str, Any]) -> Dict
     return merged
 
 
-async def _do_http_request(
-    method: str,
-    url: str,
-    headers: Dict[str, Any],
-    query: Dict[str, Any],
-    body: Any,
-    body_type: str,
-    timeout: float = 30.0,
-) -> Dict[str, Any]:
-    validate_outbound_url(url)
-    kwargs: Dict[str, Any] = {}
-    params = {k: str(v) for k, v in (query or {}).items() if v is not None}
-    if params:
-        kwargs["params"] = params
-    if body_type == "json":
-        if body is not None:
-            kwargs["json"] = body
-    elif body_type == "form":
-        if isinstance(body, dict):
-            kwargs["data"] = {k: str(v) for k, v in body.items()}
-    elif body_type == "raw":
-        kwargs["content"] = body if isinstance(body, str) else json.dumps(body, ensure_ascii=False)
-    elif body_type == "none":
-        pass
-    else:
-        if body is not None:
-            kwargs["json"] = body
-    started = time.perf_counter()
-    async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
-        resp = await client.request(method, url, headers={str(k): str(v) for k, v in headers.items()}, **kwargs)
-    duration_ms = round((time.perf_counter() - started) * 1000, 2)
-    content_type = (resp.headers.get("content-type") or "").lower()
-    parsed: Any = None
-    if "json" in content_type or "application/problem+json" in content_type:
-        try:
-            parsed = resp.json()
-        except Exception:
-            parsed = None
-    if parsed is None:
-        try:
-            parsed = resp.json()
-        except Exception:
-            parsed = None
-    return {
-        "status_code": resp.status_code,
-        "headers": dict(resp.headers),
-        "json": parsed,
-        "text": resp.text[:8000],
-        "duration_ms": duration_ms,
-    }
+def _poll_options(opts, method):
+    if not opts.get("poll_path"):
+        return None
+    if method != "GET":
+        raise ValueError("状态轮询仅允许独立 GET，提交节点不会重发")
+    states = [set(x.strip() for x in str(opts.get(k, "")).split(",") if x.strip())
+              for k in ("pending", "success", "failure")]
+    pending, success, failure = states
+    if not pending or not success or sum(map(len, states)) != len(set.union(*states)):
+        raise ValueError("请填写互不重叠的处理中、成功和失败状态")
+    count = int(opts.get("attempts", 5))
+    interval = int(opts.get("interval_ms", 1000))
+    deadline = int(opts.get("deadline_ms", 30000))
+    if not (1 <= count <= 20 and 100 <= interval <= 60000 and 100 <= deadline <= 120000):
+        raise ValueError("轮询次数、间隔或总时限超出范围")
+    return pending, success, failure, count, interval, time.monotonic() + deadline / 1000
 
 
 def _apply_extractors(
@@ -819,6 +789,10 @@ async def _evaluate_assertions(
     results: List[Dict[str, Any]] = []
     sql_evidence: List[Dict[str, Any]] = []
     all_passed = True
+    if not 200 <= status_code < 300 and not any(a.get("type") == "status_code" for a in assertions):
+        all_passed = False
+        results.append(dict(type="status_code", passed=False, actual=status_code,
+                            expected="2xx", message="非预期 HTTP 状态"))
     for rule in assertions:
         a_type = str(rule.get("type") or "status_code").lower()
         operator = str(rule.get("operator") or "eq").lower()
@@ -836,6 +810,12 @@ async def _evaluate_assertions(
             actual = resp_text
             if operator == "eq":
                 operator = "contains"
+        elif a_type == "header":
+            actual = httpx.Headers(response.get("headers", {})).get(expr)
+            exists = actual is not None
+        elif a_type in ("size", "sha256", "filename", "mime"):
+            actual = (response.get("transfer") or {}).get(a_type)
+            exists = actual is not None
         elif a_type == "jsonpath":
             exists, actual = extract_jsonpath(resp_json, expr)
         elif a_type == "sql":
@@ -870,6 +850,15 @@ async def _evaluate_assertions(
             all_passed = False
             continue
         passed, message = _compare(operator, actual, expected, exists=exists)
+        if a_type == "body_contains":
+            actual = _clip_log_text(actual, 400)
+            message = "文本断言通过" if passed else "文本断言失败"
+        if isinstance(actual, (dict, list)):
+            actual = _mask_log_value(actual)
+            message = "结构化断言通过" if passed else "结构化断言失败"
+        if _is_log_secret_key(expr):
+            expected = actual = _LOG_MASK
+            message = "敏感字段断言通过" if passed else "敏感字段断言失败"
         if sql_info is not None:
             sql_info["passed"] = passed
             sql_evidence.append(sql_info)
@@ -1010,7 +999,21 @@ async def _execute_node_once(
     passed = False
 
     try:
+        opts = (interface or {}).get("transfer") or {}
+        cfg["encode_path"] = opts.get("encode_path")
+        if cfg["encode_path"]:
+            _assert_no_unresolved(render_value(cfg["path"], ctx), "请求路径")
         rendered = _render_config(cfg, ctx)
+        safe_read = rendered["method"] in ("GET", "HEAD", "OPTIONS")
+        if not safe_read:
+            retry_count = 0
+        timeout = int(opts.get("timeout_ms", 30000)) / 1000
+        if not .1 <= timeout <= 120:
+            raise ValueError("超时时间须在 100–120000 ms 内")
+        poll = _poll_options(opts, rendered["method"])
+        if poll:
+            pending, success, failure, count, retry_interval_ms, deadline = poll
+            retry_count = count - 1
         _assert_no_unresolved(rendered["path"], "请求路径")
         _assert_no_unresolved(rendered["headers"], "请求头")
         _assert_no_unresolved(rendered["query"], "查询参数")
@@ -1021,16 +1024,21 @@ async def _execute_node_once(
         headers = _build_headers(env_headers(env), rendered["headers"])
         request_snapshot = {
             "method": rendered["method"],
-            "url": url,
-            "headers": mask_headers(headers),
-            "query": rendered["query"],
-            "body": rendered["body"],
+            "url": _mask_log_url(url),
+            "headers": _mask_log_value(mask_headers(headers)),
+            "query": _mask_log_value(rendered["query"]),
+            "body": _mask_log_value(rendered["body"]),
             "body_type": rendered["body_type"],
         }
         for attempt_no in range(retry_count + 1):
             attempt_started = time.perf_counter()
             if attempt_no > 0 and retry_interval_ms:
-                await asyncio.sleep(retry_interval_ms / 1000.0)
+                delay = retry_interval_ms / 1000.0
+                if poll and time.monotonic() + delay >= deadline:
+                    final_error = "轮询总时限不足以再次查询"
+                    attempts[-1].update(status="failed", error=final_error)
+                    break
+                await asyncio.sleep(delay)
             _emit("info", "node", f"开始第 {attempt_no + 1}/{retry_count + 1} 次尝试", attempt=attempt_no + 1)
             attempt: Dict[str, Any] = {"attempt": attempt_no + 1, "status": "failed", "duration_ms": 0.0}
             try:
@@ -1048,14 +1056,36 @@ async def _execute_node_once(
                         "body_type": rendered["body_type"],
                     },
                 )
+                budget = min(timeout, deadline - time.monotonic()) if poll else timeout
                 if scene:
                     _emit("info", "mock", f"Mock · {scene['name']} v{scene['version']} · 未发送真实请求", attempt=attempt_no + 1)
-                    response = await simulate(scene)
+                    operation = simulate(scene)
                 else:
-                    response = await _do_http_request(
-                        rendered["method"], url, headers, rendered["query"], rendered["body"], rendered["body_type"]
+                    operation = _do_http_request(
+                        rendered["method"], url, headers, rendered["query"], rendered["body"], rendered["body_type"],
+                        opts, getattr(env, "http_project", None)
                     )
+                response = await asyncio.wait_for(operation, timeout=budget)
                 final_response = response
+                attempt.update(response_status=response["status_code"], transfer=response.get("transfer"))
+                if response.get("transfer_error"):
+                    raise ValueError(response["transfer_error"])
+                if poll:
+                    found, state = extract_jsonpath(response.get("json"), opts["poll_path"])
+                    if not 200 <= response["status_code"] < 300 or not found:
+                        raise ValueError("轮询 HTTP 异常或缺少状态字段")
+                    state = str(state)
+                    if state in pending:
+                        final_error = "轮询次数耗尽，仍在处理中"
+                        attempt.update(status="pending", duration_ms=response["duration_ms"], state=state)
+                        if attempt_no == retry_count:
+                            attempt.update(status="failed", error=final_error)
+                        attempts.append(attempt)
+                        _emit("info", "retry", "任务处理中", attempt=attempt_no + 1)
+                        continue
+                    if state not in success:
+                        raise ValueError("任务明确失败" if state in failure else "未知任务状态，已停止轮询")
+                    attempt["state"] = state
                 if collector is not None:
                     collector.add_secrets(response.get("json"))
                     collector.add_secrets(response.get("headers"))
@@ -1145,9 +1175,12 @@ async def _execute_node_once(
                     attempt.pop("error", None)
             except Exception as exc:
                 passed = False
-                final_error = str(exc)
+                final_error = _clip_log_text(exc, 300)
+                if isinstance(exc, (httpx.HTTPError, asyncio.TimeoutError)):
+                    final_error = ("请求超时或传输中断，未完整读取" if safe_read else
+                                   "提交结果未知，未自动重发，请核对业务记录")
                 attempt["error"] = final_error
-                attempt["response_status"] = 0
+                attempt.setdefault("response_status", 0)
                 _emit(
                     "error",
                     "error",
@@ -1157,7 +1190,7 @@ async def _execute_node_once(
                 )
             attempt["duration_ms"] = round((time.perf_counter() - attempt_started) * 1000, 2)
             attempts.append(attempt)
-            if passed:
+            if passed or poll:
                 break
             if attempt_no < retry_count:
                 delay_text = f"{retry_interval_ms}ms 后重试" if retry_interval_ms else "立即重试"
@@ -1176,7 +1209,7 @@ async def _execute_node_once(
                 )
     except Exception as exc:
         passed = False
-        final_error = str(exc)
+        final_error = _clip_log_text(exc, 300)
         attempts.append({"attempt": 1, "status": "failed", "duration_ms": round((time.perf_counter() - node_started) * 1000, 2), "error": final_error})
         _emit(
             "error",
@@ -1222,14 +1255,17 @@ async def _execute_node_once(
         "request": request_snapshot,  # masked headers; resolved URL/body
         "response": {
             "status_code": final_response.get("status_code"),
-            "headers": mask_headers(final_response.get("headers") or {}),
-            "json": final_response.get("json"),
-            "text": (final_response.get("text") or "")[:4000],
+            "headers": _mask_log_value(mask_headers(final_response.get("headers") or {})),
+            "transfer": final_response.get("transfer"),
+            "json": _mask_log_value(final_response.get("json")),
+            "text": _preview_log_body(final_response["json"], 4000) if final_response.get("json") is not None
+                    else _clip_log_text(final_response.get("text"), 4000),
             "duration_ms": final_response.get("duration_ms"),
         },
         "assertions": final_assertions,
         "sql_evidence": final_sql,
-        "extracted_vars": mask_outputs(final_extracted),
+        "extracted_vars": _mask_log_value(mask_outputs(final_extracted)),
+        "_raw_response": final_response.get("json"),
         "_raw_extracted": final_extracted,
         "attempts": attempts,
         "error": final_error,
@@ -1444,7 +1480,7 @@ async def run_orchestration(
                     res["mock"] = {k: scene[k] for k in ("id", "name", "version")}
                 if res["status"] == "passed":
                     alias = res["alias"]
-                    responses[alias] = (res.get("response") or {}).get("json")
+                    responses[alias] = res.get("_raw_response")
                     outputs_by_alias[alias] = dict(res.get("_raw_extracted") or {})
                 return res
 
@@ -1474,6 +1510,7 @@ async def run_orchestration(
                                 alias=node.get("alias"),
                                 detail={"error_type": type(exc).__name__, "error": _clip_log_text(exc, 500)},
                             )
+                        res.pop("_raw_response", None)
                         raw = res.pop("_raw_extracted", None)
                         results_by_node[nid] = res
                         if res["status"] == "passed":
@@ -1548,8 +1585,8 @@ async def run_orchestration(
                 "row_index": row_index,
                 "row_id": row.get("id"),
                 "row_label": row.get("label") or f"第 {row_index} 行",
-                "resolved_data": resolved,
-                "source_values": row.get("values") or {},
+                "resolved_data": _mask_log_value(resolved),
+                "source_values": _mask_log_value(row.get("values") or {}),
                 "status": row_status,
                 "passed_nodes": passed_nodes,
                 "failed_nodes": failed_nodes,
@@ -1649,7 +1686,7 @@ async def run_orchestration(
             "actor_name": actor_name,
             "trigger": trigger,
             "env_name": env_display_name,
-            "base_url": env_display_url,
+            "base_url": _mask_log_url(env_display_url),
             "mode": mode,
             "started_at": run_started_iso,
             "finished_at": finished_iso,
@@ -1671,7 +1708,7 @@ async def run_orchestration(
             "mode": mode,
             "summary": summary,
             "row_results": row_results,
-            "dataset_snapshot": snapshot_final,
+            "dataset_snapshot": [_mask_log_value(row) for row in snapshot_final],
             "duration_ms": duration_ms,
             "passed_interfaces": sorted(passed_interfaces),
             "executed_interfaces": sorted(executed_interfaces),
@@ -1705,6 +1742,7 @@ async def debug_interface(
     resolved = render_data_row(data_values or {}, env_ctx)
     res = await _execute_node_once(node, interface, env, env_ctx, resolved, {})
     raw = res.pop("_raw_extracted", None)
+    res.pop("_raw_response", None)
     # Clean internal fields for API output
     res["debug"] = True
     return res
