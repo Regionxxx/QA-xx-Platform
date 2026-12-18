@@ -10,7 +10,24 @@ _REPO_ROOT = str(Path(__file__).resolve().parents[2])
 if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
-from app.api.v1 import auth, cases, ci, dashboard, demo, executions, perf, projects, schedules, suites, ui_cases
+from app.api.v1 import (
+    auth,
+    cases,
+    ci,
+    dashboard,
+    demo,
+    demo_v3,
+    executions,
+    perf,
+    projects,
+    schedules,
+    suites,
+    ui_cases,
+    v3,
+    v3_ai,
+    v3_public,
+    workspace_v2,
+)
 from app.core.config import settings, validate_security_config
 from app.core.database import init_db
 from app.core.response import ok
@@ -53,6 +70,11 @@ for _router in (
     ui_cases.router,
     perf.router,
     ci.router,
+    workspace_v2.router,
+    v3.router,
+    v3_ai.router,
+    v3_public.router,
+    demo_v3.router,
     demo.router,
 ):
     app.include_router(_router, prefix=settings.API_V1_PREFIX)
