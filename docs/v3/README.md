@@ -41,3 +41,31 @@
 5. **部署回退**　选择兼容的前后端构建和配置，先在数据库副本核验兼容性。确需恢复旧库时，先备份当前库并评估新增用例、执行记录和缺陷的保留方式。回退后复核登录、工作区、典型用例和历史缺陷。代码撤销不会自动恢复数据库，也不会从历史中抹去误传内容。
 
 参考 [GitHub 撤销合并请求](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/reverting-a-pull-request) 和 [Git revert](https://git-scm.com/docs/git-revert)。
+
+## V3.6 评审入口（待确认）
+
+[第七轮变更报告](v3.6/01-change-review.md) · [原始意见](v3.1/00-feedback-and-ideas.md#feedback-36) · [V3.5 验证基线](v3.5/README.md)
+
+## V3.6 本地体验
+
+[操作与验证记录](v3.6/README.md) · 本轮已确认开发，前面的评审入口保留初始方案。实际范围以验证记录为准。
+
+## V3.6 第八轮体验反馈（待确认）
+
+[Mock 与用例列表滚动变更报告](v3.6/02-mock-and-case-scroll-review.md) · [用户原话](v3.1/00-feedback-and-ideas.md#feedback-37)
+
+## V3.7 · 第八轮已确认并在本地实现
+
+[接口 Mock 与用例列表的操作、验证和回退](v3.7/README.md)
+
+## V3.7 第九轮体验反馈（待确认）
+
+[日志连线、结束采集与人工核对，含底部面板拖动、用例库对齐和现有布局改动核查](v3.7/01-log-and-layout-review.md) · [用户原话](v3.1/00-feedback-and-ideas.md#feedback-38)
+
+## V3.8 · 第九轮已确认开发
+
+[日志节点、手动核对与布局验证](v3.8/README.md)
+
+## V4.0.0
+
+[起止强绑定、使用说明与升级注意事项](../v4/README.md)

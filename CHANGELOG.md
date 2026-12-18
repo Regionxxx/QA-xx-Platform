@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.0.0 · 2026-12-18
+
+新增日志区间强绑定、来源快照与人工核验，整合 V3.5 至 V3.8 的测试证据、数据查询、Mock 和页面布局改进。[更新与回退](docs/v4/README.md)
+
 本项目的主要变更记录在此。格式参考 Keep a Changelog，版本号采用 Semantic Versioning。
 
 > 更完整的 v1.0 → v2.0 功能对照、页面/API 变化、迁移步骤与验收清单见 [docs/06-v1-to-v2-upgrade.md](./docs/06-v1-to-v2-upgrade.md)。
