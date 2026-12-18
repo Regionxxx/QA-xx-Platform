@@ -15,19 +15,34 @@
    <el-button @click="close">收起</el-button>
   </div>
   <p>用例版本 {{doc.caseVersion||'未记录'}} · 最近自动化运行 {{doc.run?'#'+doc.run:'无'}}</p>
-  <p v-if="doc.parent">复测自 {{doc.parent}}</p>
+  <div v-if="locked" class="line">
+   <el-button @click="bundle(false)">导出脱敏证据包</el-button>
+   <el-button v-if="app.isAdmin||session.actor===app.user?.username" @click="bundle(true)">包含原附件</el-button>
+  </div>
+  <details v-if="previous" open>
+   <summary>复测对比 · {{previous.content.version||'原版本'}} → {{doc.version||'新版本'}} · {{previous.content.files.length}} → {{doc.files.length}} 份附件</summary>
+   <div class="grid step" v-for="(s,i) in doc.steps">
+    <div>步骤 {{Number(i)+1}} · {{s.action}}</div>
+    <div>原记录 · {{previous.content.steps[i]?.row||'未指定数据行'}} · {{state(previous.content.steps[i])}} · {{previous.content.steps[i]?.actual}}</div>
+    <div>本次 · {{s.row||'未指定数据行'}} · {{state(s)}} · {{s.actual||'待填写'}} <b v-if="s.row!==previous.content.steps[i]?.row||(s.actual&&(s.actual!==previous.content.steps[i]?.actual||s.state!==previous.content.steps[i]?.state))">有变化</b></div>
+   </div>
+   <p>原附件 · {{previous.content.files.map((f:any)=>f.name).join('、')||'无'}}</p>
+  </details>
   <fieldset :disabled="locked||submitting">
    <legend>预置条件与测试数据</legend>
    <div class="grid"><label>环境<input v-model="doc.env"></label><label>构建版本<input v-model="doc.version"></label>
    <label>数据来源<select v-model="doc.method"><option v-for="m in ['复用已有数据','查询获取','接口创建','手工准备']" :key="m">{{m}}</option></select></label></div>
    <label>预置条件<textarea v-model="doc.pre"/></label>
    <label>获取或创建过程、脱敏标识、准备结果与清理方式<textarea v-model="doc.setup"/></label>
+   <TestDesk v-if="!locked&&session.revision" :key="session.id" :session="session.id" :env="doc.env"/>
    <div v-for="(s,i) in doc.steps" :key="i" class="step">
     <div class="line"><b>步骤 {{Number(i)+1}}</b><input v-model="s.row" placeholder="数据行 / 节点 / 重试次数">
      <select v-model="s.state"><option value="">未执行</option><option value="passed">符合预期</option><option value="failed">失败</option><option value="blocked">阻塞</option></select></div>
     <div class="grid"><label>测试操作<textarea v-model="s.action"/></label><label>预期结果<textarea v-model="s.expected"/></label><label>实际结果 / 阻塞原因<textarea v-model="s.actual"/></label></div>
    </div>
    <button v-if="!locked" type="button" @click="doc.steps.push(step())">＋ 添加步骤</button>
+   <label v-if="doc.steps.some((s:any)=>['failed','blocked'].includes(s.state))">异常归因（用于日报，不自动提单）
+   <select v-model="doc.cause"><option v-for="k in ['待研判','产品失败','环境故障','数据问题']">{{k}}</option></select></label>
    <label>结论说明 / 日志片段<textarea v-model="doc.note"/></label>
   </fieldset>
   <div v-if="!locked" class="line" @dragover.prevent @drop.prevent="upload($event.dataTransfer?.files)">
@@ -56,6 +71,7 @@ import {onBeforeRouteLeave} from 'vue-router'
 import {ElMessage,ElMessageBox} from 'element-plus'
 import {http} from '@/api/client'
 import {useAppStore} from '@/stores/app'
+import TestDesk from './TestDesk.vue'
 import ManualBug from './ManualBug.vue'
 const props=defineProps<{item:any}>(),emit=defineEmits(['refresh'])
 const app=useAppStore(),base='/projects/'+app.currentProjectId+'/v34',path=base+'/sessions/'+encodeURIComponent(props.item.id)
@@ -67,7 +83,7 @@ let timer=0,last=0,saved='',busy=false
 async function load(){
  try{rows.value=(await http.get(path)).data}catch{message.value='执行记录不可用，请检查项目权限';return}
  const id=new URLSearchParams(location.search).get('session')
- if(id&&!session.value){const r=completed.value.find(r=>r.id===id);if(r)edit(r)}
+ if(id&&!session.value){const r=rows.value.find(r=>r.id===id);if(r)edit(r)}
 }
 const step=()=>({action:'',expected:'',actual:'',state:'',row:''})
 function dirty(){return session.value&&!locked.value&&JSON.stringify(doc.value)!==saved}
@@ -75,10 +91,19 @@ function close(){
  if(busy||pending.value||dirty()||uploadError.value){ElMessage.warning('请先保存草稿或处理附件');return false}
  session.value=null;message.value='';target.value='';return true
 }
+const previous=computed(()=>completed.value.find(r=>r.id===doc.value?.parent))
+function state(s:any){return ({passed:'通过',failed:'失败',blocked:'阻塞'} as Record<string,string>)[s?.state]||'未执行'}
+async function bundle(originals:boolean){
+ if(originals){try{await ElMessageBox.confirm('原件可能含有敏感信息，确认已核对接收范围？','导出原始附件')}catch{return}}
+ const key=session.value.id
+ const blob=await http.get(base+'/bundle/'+key,{params:{originals},responseType:'blob'})
+ const a=document.createElement('a');a.href=URL.createObjectURL(blob as any);a.download=props.item.id+'-'+key.slice(0,8)+(originals?'-original':'-summary')+'.zip';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
+}
 function start(parent=''){
+ const old=parent?doc.value:null
  if(!close())return
  const c=props.item
- session.value={id:crypto.randomUUID(),revision:0,content:{title:c.title,version:'',caseVersion:c.updated_at,parent,started:new Date().toLocaleString(),env:'',pre:c.precondition,setup:'',method:'手工准备',steps:[{...step(),action:c.steps,expected:c.expected}],files:[],note:'',run:c.last_run_id}}
+ session.value={id:crypto.randomUUID(),revision:0,content:{title:c.title,version:'',caseVersion:c.updated_at,parent,started:new Date().toLocaleString(),env:old?.env||'',cause:'待研判',pre:old?.pre||c.precondition,setup:'',method:'手工准备',steps:old?old.steps.map((s:any)=>({...s,state:'',actual:''})):[{...step(),action:c.steps,expected:c.expected}],files:[],note:'',run:c.last_run_id}}
  void save(false)
 }
 function edit(r:any){if(!close())return;session.value=JSON.parse(JSON.stringify(r));saved=JSON.stringify(doc.value);history.value=false}

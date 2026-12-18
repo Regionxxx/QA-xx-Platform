@@ -417,6 +417,9 @@ def build_daily_report(
             "needs_retest": st["needs_retest"],
             "completed": st["completed"],
             "actor": st["actor"],
+            "cause": next((label for label in ("产品失败","环境故障","数据问题")
+                           if str((st.get("latest_event") or {}).get("note") or "").startswith("手工批次 ["+label+"]")), "待研判")
+                     if st["bucket"] in ("failed","blocked") else "",
             "last_action": last_actions[cid][0].astimezone(CST).strftime("%Y-%m-%d %H:%M:%S") if cid in last_actions else "",
             "action_type": last_actions[cid][1] if cid in last_actions else "",
             "owner": c.get("owner") or "",

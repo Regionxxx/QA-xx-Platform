@@ -763,6 +763,12 @@ async def get_v3_report(
             evidence = bug.get("evidence") if isinstance(bug, dict) else None
             if isinstance(evidence, dict) and evidence.get("v3CaseId") and bug.get("bugCode"):
                 codes.setdefault(str(evidence["v3CaseId"]), []).append(str(bug["bugCode"])[:80])
+            if isinstance(bug,dict) and bug.get("bugCode"):
+                for i in bug.get("impacts") or []:
+                    if isinstance(i,dict) and i.get("cid"):
+                        values=codes.setdefault(str(i["cid"]),[])
+                        if bug["bugCode"] not in values:
+                            values.append(str(bug["bugCode"])[:80])
     for item in report["cases"]:
         item["bugs"] = codes.get(item["id"], [])
     report["simulations"] = [

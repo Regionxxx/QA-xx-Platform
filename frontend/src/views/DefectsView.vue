@@ -276,6 +276,10 @@
           </el-descriptions-item>
         </el-descriptions>
 
+        <el-card v-if="activeBug.impacts?.length" shadow="never">
+          <strong>新增影响范围 · {{activeBug.impacts.length}} 处</strong>
+          <p v-for="i in activeBug.impacts" :key="i.session+'-'+i.index"><router-link :to="{path:'/test-cases/'+i.cid,query:{session:i.session}}">{{i.cid}} · {{i.version}} · 第 {{i.index}} 步 {{i.row}} · {{i.session.slice(0,8)}}</router-link>　{{i.actor}}</p>
+        </el-card>
         <!-- Dev-Side Triage / Status Action Panel -->
         <el-card shadow="never" body-style="padding: 12px">
           <div style="font-size: 13px; font-weight: 600; margin-bottom: 8px">

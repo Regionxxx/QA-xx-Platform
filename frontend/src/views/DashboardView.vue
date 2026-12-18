@@ -35,6 +35,7 @@
       style="margin-bottom: 16px"
     />
 
+    <TestDesk v-if="store.currentProjectId && scopeMode==='project'" :key="store.currentProjectId"/>
     <div class="kpi-grid">
       <el-card shadow="never" class="stat-card">
         <div class="stat-top">
@@ -137,6 +138,7 @@
 </template>
 
 <script setup lang="ts">
+import TestDesk from '@/components/v3/TestDesk.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
