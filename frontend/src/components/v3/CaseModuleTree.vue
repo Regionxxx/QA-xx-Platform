@@ -5,7 +5,7 @@
    <button v-if="stats.all.bad" class="alert" @click="select('',true)">{{stats.all.bad}} 异常</button>
    <small>{{cases.length}}</small>
   </div>
-  <div class="tree-scroll">
+  <div ref="tree" class="tree-scroll">
    <template v-for="r in visible" :key="r.id">
     <div :class="['branch',{current:r.id===modelValue}]" :style="{paddingLeft:4+Math.min(5,r.depth)*14+'px'}">
      <button class="arrow" :aria-expanded="expanded(r.id)" :aria-label="'展开或折叠'+r.name" @click="toggle(r.id)">{{expanded(r.id)?'▾':'▸'}}</button>
@@ -27,12 +27,20 @@
  </section>
 </template>
 <script setup lang="ts">
-import {computed,reactive} from 'vue'
+import {computed,reactive,ref,watch} from 'vue'
 import {useV3WorkspaceStore,type V3Case} from '@/stores/v3Workspace'
 import {statusLabel} from '@/utils/v3'
 const props=defineProps<{cases:V3Case[];modelValue:string;badOnly:boolean;compact?:boolean}>()
 const emit=defineEmits<{(e:'update:modelValue',id:string):void;(e:'update:badOnly',b:boolean):void;(e:'open',c:V3Case):void}>()
 const store=useV3WorkspaceStore()
+const tree=ref<HTMLElement>()
+watch(()=>props.modelValue,()=>{
+ const pane=tree.value
+ const row=pane?.querySelector('.branch.current')
+ if(!pane||!row)return
+ const box=pane.getBoundingClientRect(), item=row.getBoundingClientRect()
+ if(item.top<box.top||item.bottom+2*item.height>box.bottom)pane.scrollTop+=item.top-box.top
+},{flush:'post'})
 const key=()=> 'qa:case-tree:'+store.projectId+':'+(props.compact?'small':'full')
 const state=reactive<Record<string,boolean>>(JSON.parse(sessionStorage.getItem(key())||'{}'))
 const limit=reactive<Record<string,number>>({})
