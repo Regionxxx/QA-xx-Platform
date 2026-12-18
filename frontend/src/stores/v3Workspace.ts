@@ -43,6 +43,14 @@ export interface V3Mock {
   id: string; name: string; interface_id: string; status: number; headers: Record<string,string>
   body: unknown; version: number; delay: number; timeout: boolean
 }
+function remapLookup(config:any,aliases:Map<string,string>){
+ if(!config)return
+ const next=cloneDeep(config),cfg=next.lookup
+ function remap(s:string){const [alias,...tail]=(s||'').split('.');return [aliases.get(alias)||alias,...tail].join('.')}
+ if(cfg?.path)cfg.path=remap(cfg.path)
+ for(const rule of cfg?.rules||[])if(rule.via==='node')rule.key=remap(rule.key)
+ return next
+}
 export interface V3Node {
   part?: string
   config?:Record<string,any>
@@ -75,6 +83,8 @@ export interface V3Row {
 }
 
 export interface V3Case {
+  conclusion_source?:string
+  conclusion_time?:string
   owner?:string
   id: string
   title: string
@@ -661,9 +671,9 @@ export const useV3WorkspaceStore = defineStore('v3Workspace', {
       const c = this.activeCase
       if (!c) return { ok: false, reason: '没有活动用例' }
       const sourceNode=this.findNode(source), targetNode=this.findNode(target)
-      const tool=sourceNode?.part?sourceNode:targetNode?.part?targetNode:null
+      const tool=sourceNode?.part&&!sourceNode.config?.lookup?sourceNode:targetNode?.part&&!targetNode.config?.lookup?targetNode:null
       if(tool){
-        if(sourceNode?.part && targetNode?.part)return {ok:false,reason:'请连接到接口节点'}
+        if(sourceNode?.part&&!sourceNode.config?.lookup && targetNode?.part&&!targetNode.config?.lookup)return {ok:false,reason:'请连接到接口节点'}
         if((tool.part==='stop') !== (tool.id===target))return {ok:false,reason:'从开始或排查组件连向接口，从接口连向结束采集'}
         if(c.orchestration.edges.some(e=>e.source===tool.id||e.target===tool.id))return {ok:false,reason:'先断开该组件的原连线'}
       }
@@ -723,6 +733,7 @@ export const useV3WorkspaceStore = defineStore('v3Workspace', {
           x: Math.round(n.x + 34),
           y: Math.round(n.y + 34),
           overrides: rewriteNodeRefs(cloneDeep(n.overrides || {}), aliasMap),
+          config: remapLookup(n.config,aliasMap),
         }
       })
       const newEdges: V3Edge[] = clip.edges
@@ -884,7 +895,7 @@ export const useV3WorkspaceStore = defineStore('v3Workspace', {
     },
     async runActiveCase(
       mode: 'single' | 'batch',
-      opts: { firstRowTrial?: boolean; scope?: string; rowId?: string } = {},
+      opts: { inputs?:any; firstRowTrial?: boolean; scope?: string; rowId?: string } = {},
     ): Promise<any> {
       const c = this.activeCase
       if (!c) throw new Error('请先打开一个用例')
@@ -898,7 +909,7 @@ export const useV3WorkspaceStore = defineStore('v3Workspace', {
           mode,
           first_row_trial: opts.firstRowTrial !== false,
           scope: opts.scope || 'all',
-          write_back: true,
+          write_back: true, inputs:opts.inputs||{},
           capture_logs: this.logCaptureEnabled,
         }
         if (mode === 'single') payload.row_id = opts.rowId || this.selectedRowId || this.selectedRow?.id || null

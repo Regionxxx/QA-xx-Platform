@@ -309,7 +309,8 @@
             </div>
             <details class="tb-contract-details">
               <summary>查看完整契约 JSON <span>{{ a.key }}.contract</span></summary>
-              <pre class="tb-json">{{ prettyJson(a.contract) }}</pre>
+              <el-button link size="small" @click="wrapJson=!wrapJson">{{wrapJson?'原格式':'自动换行'}}</el-button>
+              <pre class="tb-json" :class="{wrapped:wrapJson}">{{ prettyJson(a.contract) }}</pre>
             </details>
           </article>
         </div>
@@ -334,6 +335,7 @@
 </template>
 
 <script setup lang="ts">
+const wrapJson=ref(true)
 import PartEditor from '@/components/v3/PartEditor.vue'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -951,7 +953,7 @@ onMounted(() => {
 <style scoped>
 .v3-toolbox-page {
   --tb-mono: 'JetBrains Mono', Consolas, Monaco, monospace;
-  max-width: 1380px;
+  max-width: 1800px;
   margin: 0 auto;
   padding-bottom: 36px;
 }
@@ -1307,6 +1309,7 @@ onMounted(() => {
 .tb-contract-details[open] summary::before { transform: rotate(90deg); }
 .tb-contract-details summary span { margin-left: auto; font-family: var(--tb-mono); font-size: 10.5px; font-weight: 500; opacity: 0.85; }
 .tb-contract-details summary:hover { color: var(--el-color-primary); }
+.tb-json.wrapped{white-space:pre-wrap;overflow-wrap:anywhere}
 .tb-json { margin: 0; padding: 10px 11px; border-top: 1px solid #1e293b; background: #0b1120; color: #e2e8f0; font-family: var(--tb-mono); font-size: 11px; line-height: 1.6; overflow: auto; max-height: 320px; white-space: pre; }
 .tb-dev-note { margin-top: 12px; padding: 12px 14px; border: 1px dashed var(--qa-border); border-radius: 12px; background: var(--qa-surface-subtle); }
 .tb-dev-title { display: flex; align-items: center; gap: 6px; margin-bottom: 5px; font-size: 12.5px; font-weight: 700; color: var(--qa-text); }

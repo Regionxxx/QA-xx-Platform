@@ -3,9 +3,11 @@
     ref="canvasRef"
     class="v3-canvas"
     :style="{ width: canvasWidth + 'px', height: canvasHeight + 'px' }"
+    @pointerdown="beginBox" @pointermove="moveBox" @pointerup="endBox" @pointercancel="cancelBox"
     @click="onBackgroundClick"
     @contextmenu.prevent="onCanvasContext"
   >
+    <div v-if="box&&!box.pan" class="marquee" :style="{left:box.left+'px',top:box.top+'px',width:box.w+'px',height:box.h+'px'}"/>
     <svg class="edge-layer" :width="canvasWidth" :height="canvasHeight">
       <defs>
         <marker id="v3-arrow-default" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
@@ -31,7 +33,7 @@
         <path
           :d="edge.path"
           class="edge-line" :stroke-dasharray="edge.diagnostic ? '6 5' : undefined"
-          :class="{ selected: selectedEdgeId === edge.id, failed: edge.state === 'failed', passed: edge.state === 'passed', skipped: edge.state === 'skipped' }"
+          :class="{ selected: selectedEdgeId === edge.id || edge.chosen, failed: edge.state === 'failed', passed: edge.state === 'passed', skipped: edge.state === 'skipped' }"
           :marker-end="'url(#v3-arrow-' + edge.state + ')'"
         />
       </g>
@@ -53,8 +55,8 @@
       @contextmenu.stop.prevent="openMenuFromEvent($event, node)"
     >
       <div class="node-head">
-        <span class="v3-method" :class="'m-' + methodOf(node).toLowerCase()">{{ node.part ? (['start','stop'].includes(node.part)?'范围':'排查') : methodOf(node) }}</span>
-        <span class="node-op">{{ node.part ? node.config?.name||parts[node.part] : ifaceOf(node)?.op_name || '未绑定接口' }}</span>
+        <span class="v3-method" :class="'m-' + methodOf(node).toLowerCase()">{{ node.part ? (node.config?.lookup?'数据':['start','stop'].includes(node.part)?'范围':'排查') : methodOf(node) }}</span>
+        <span class="node-op" :title="node.config?.name||ifaceOf(node)?.op_name||node.alias">{{ node.part ? node.config?.name||parts[node.part] : ifaceOf(node)?.op_name || '未绑定接口' }}</span>
         <span class="node-state" :title="stateTitle(node)">
           <span class="state-dot"></span>
         </span>
@@ -62,7 +64,7 @@
           <el-icon><MoreFilled /></el-icon>
         </button>
       </div>
-      <div class="node-summary">{{ node.part ? (nodes.find(n=>edges.some(e=>(e.source===node.id&&e.target===n.id)||(e.target===node.id&&e.source===n.id)))?.alias || (node.part==='stop'?'从接口连入':'拖动右侧端口连接接口')) : ifaceOf(node)?.summary || '未填写中文摘要' }}</div>
+      <div class="node-summary">{{ node.config?.lookup ? '输出 · '+node.config.lookup.maps.map((m:any)=>m.name).join(' / ') : node.part ? (nodes.find(n=>edges.some(e=>(e.source===node.id&&e.target===n.id)||(e.target===node.id&&e.source===n.id)))?.alias || (node.part==='stop'?'从接口连入':'拖动右侧端口连接接口')) : ifaceOf(node)?.summary || '未填写中文摘要' }}</div>
       <div class="node-foot">
         <span class="node-alias" :title="'节点别名：' + node.alias"><template v-if="node.part">{{edges.some(e=>e.target===node.id||e.source===node.id)?'已连接':'待连接'}}</template><template v-else><span class="nodes-prefix">nodes.</span>{{ node.alias }}</template></span>
         <span v-if="isExpected(node)" class="node-expected">预期失败</span>
@@ -80,7 +82,7 @@
       <span
         v-if="node.part!=='stop'"
         class="port port-out"
-        :title="node.part?'拖到接口进行关联':'拖到下游接口或结束采集'"
+        :title="node.config?.lookup?'拖到后续组件或接口':node.part?'拖到接口进行关联':'拖到下游接口或结束采集'"
         @pointerdown.stop="onPortPointerDown($event, node)"
         @click.stop
       ></span>
@@ -98,8 +100,9 @@
       <div class="node-menu-title">{{ menuNode?.alias }}</div>
       <button type="button" v-if="!menuNode?.part" @click="runAction('debug')"><el-icon><Aim /></el-icon>调试此节点</button>
       <button type="button" v-if="!menuNode?.part" @click="runAction('docs')"><el-icon><Document /></el-icon>查看接口文档</button>
-      <button type="button" @click="runAction('copy')"><el-icon><CopyDocument /></el-icon>复制节点</button>
-      <button type="button" v-if="!menuNode?.part" @click="runAction('toggle-disable')"><el-icon><VideoPause /></el-icon>{{ menuNode?.disabled ? '启用节点' : '临时禁用节点' }}</button>
+      <button type="button" v-if="selectedNodeIds.length>1" @click="runAction('run-picked')">运行选中</button>
+      <button type="button" @click="runAction('copy')"><el-icon><CopyDocument /></el-icon>{{selectedNodeIds.length>1?'复制选区':'复制节点'}}</button>
+      <button type="button" @click="runAction('toggle-disable')"><el-icon><VideoPause /></el-icon>{{ menuNode?.disabled ? '启用节点' : '临时禁用节点' }}</button>
       <button type="button" class="danger" @click="runAction('delete')"><el-icon><Delete /></el-icon>删除节点</button>
     </div>
 
@@ -137,6 +140,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
+  (e:'box', ids:string[]):void
   (e:'parts', id:string):void
   (e: 'select-node', payload: { id: string; additive: boolean }): void
   (e: 'select-edge', id: string): void
@@ -185,6 +189,7 @@ function stateTitle(node: V3Node): string {
 }
 
 interface EdgeRender {
+  chosen:boolean
   diagnostic?: boolean
   id: string
   path: string
@@ -214,7 +219,7 @@ const edgeRenders = computed<EdgeRender[]>(() => {
       if (sStatus === 'passed') state = 'passed'
       if (sStatus === 'failed' || tStatus === 'failed') state = 'failed'
       if (sStatus === 'skipped') state = 'skipped'
-      return { id: e.id, path, state, diagnostic: !!s.part && s.part!=='start', midpoint: { x: (sx + tx) / 2, y: (sy + ty) / 2 } }
+      return { id: e.id, chosen:props.selectedNodeIds.includes(s.id)&&props.selectedNodeIds.includes(t.id), path, state, diagnostic: !s.config?.lookup && !!s.part && s.part!=='start', midpoint: { x: (sx + tx) / 2, y: (sy + ty) / 2 } }
     })
 })
 
@@ -234,14 +239,17 @@ let dragState: {
   moved: boolean
 } | null = null
 
+let pendingClick:string|null=null
 function onNodeClick(event: MouseEvent, node: V3Node) {
-  // selection is handled on pointerdown; prevent background collapse
   event.stopPropagation()
+  if(pendingClick===node.id && !props.readonly)emit('select-node',{id:node.id,additive:false})
+  pendingClick=null
 }
 
 function onNodePointerDown(event: PointerEvent, node: V3Node) {
   if (props.readonly || event.button !== 0) return
   const additive = event.shiftKey || event.metaKey || event.ctrlKey
+  pendingClick=props.selectedNodeIds.includes(node.id)&&!additive?node.id:null
   if (!props.selectedNodeIds.includes(node.id) || additive) {
     emit('select-node', { id: node.id, additive })
   }
@@ -264,6 +272,7 @@ function onDragMove(event: PointerEvent) {
   const dx = event.clientX - dragState.startX
   const dy = event.clientY - dragState.startY
   if (!dragState.moved && Math.abs(dx) < 3 && Math.abs(dy) < 3) return
+  pendingClick=null
   dragState.moved = true
   const moves = Object.keys(dragState.positions).map((id) => ({
     id,
@@ -351,7 +360,7 @@ function openMenuAt(clientX: number, clientY: number, node: V3Node) {
   menu.nodeId = node.id
   menu.x = Math.max(6, Math.min(p.x, canvasWidth.value - 176))
   menu.y = Math.max(6, Math.min(p.y, canvasHeight.value - 190))
-  emit('select-node', { id: node.id, additive: false })
+  if(!props.selectedNodeIds.includes(node.id))emit('select-node', { id: node.id, additive: false })
 }
 
 function openMenuFromEvent(event: MouseEvent, node: V3Node) {
@@ -380,7 +389,52 @@ function onCanvasContext() {
   closeMenu()
 }
 
+let space=false, suppress=false
+const box=ref<any>()
+function spaceKey(e:KeyboardEvent){
+ if(e.code==='Space')space=e.type==='keydown'
+ if(e.key==='Escape'&&(menu.visible||connecting.value)){e.stopImmediatePropagation();closeMenu();connecting.value=null;return}
+ if(e.key==='Escape'&&box.value){e.stopImmediatePropagation();cancelBox()}
+}
+function cancelBox(){
+ space=false
+ box.value=null
+}
+window.addEventListener('keydown',spaceKey,true)
+window.addEventListener('keyup',spaceKey)
+window.addEventListener('blur',cancelBox)
+onBeforeUnmount(()=>{
+ window.removeEventListener('keydown',spaceKey,true)
+ window.removeEventListener('keyup',spaceKey)
+ window.removeEventListener('blur',cancelBox)
+})
+function beginBox(e:PointerEvent){
+ suppress=false
+ if(props.readonly||e.button!==0||connecting.value||(e.target as Element).closest('.edge-hit,button,.node-menu,.v3-node'))return
+ const el=canvasRef.value!,r=el.getBoundingClientRect()
+ el.setPointerCapture(e.pointerId)
+ box.value={x:e.clientX-r.left,y:e.clientY-r.top,left:e.clientX-r.left,top:e.clientY-r.top,w:0,h:0,pan:space,append:e.shiftKey}
+}
+function moveBox(e:PointerEvent){
+ const b=box.value
+ if(!b)return
+ const el=canvasRef.value!,wrap=el.parentElement!
+ if(b.pan){wrap.scrollBy(-e.movementX,-e.movementY);suppress=true;return}
+ const area=wrap.getBoundingClientRect()
+ wrap.scrollBy(e.clientX>area.right-16?14:e.clientX<area.left+16?-14:0,e.clientY>area.bottom-16?14:e.clientY<area.top+16?-14:0)
+ const r=el.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top
+ Object.assign(b,{left:Math.min(b.x,x),top:Math.min(b.y,y),w:Math.abs(x-b.x),h:Math.abs(y-b.y)})
+}
+function endBox(){
+ const b=box.value
+ box.value=null
+ if(!b||b.pan||b.w+b.h<4)return
+ suppress=true
+ const ids=props.nodes.filter(n=>n.x<b.left+b.w&&n.x+NODE_W>b.left&&n.y<b.top+b.h&&n.y+NODE_H>b.top).map(n=>n.id)
+ emit('box',b.append?[...new Set([...props.selectedNodeIds,...ids])]:ids)
+}
 function onBackgroundClick() {
+  if(suppress){suppress=false;return}
   closeMenu()
   connecting.value = null
   emit('background-click')
@@ -701,4 +755,6 @@ html.dark .node-menu button.danger:hover { background: rgba(185, 28, 28, 0.2); }
 .linked-parts b{color:var(--el-color-warning)}
 .v3-node.tool .v3-method{background:var(--el-color-primary-light-9);color:var(--el-color-primary)}
 .v3-node.marked{outline:2px solid var(--el-color-primary);outline-offset:3px}
+.marquee{position:absolute;z-index:18;background:#6366f125;border:1px solid #6366f1;pointer-events:none}
+.v3-canvas{user-select:none}.node-summary{padding-right:46px}.tool .node-summary{padding-right:0}
 </style>

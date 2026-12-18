@@ -1,6 +1,7 @@
 <template>
  <section class="parts">
   <strong>公共组件</strong>
+  <el-button v-if="editable" class="demo-new" type="primary" plain @click="createSample">新建「线索查订单」示例用例</el-button>
   <PartEditor compact @add="(id:string)=>emit('add',id)"/>
   <p>拖到画布自由摆放，再从右侧端口连线。点击 ＋ 也可添加。</p>
   <div class="palette">
@@ -9,7 +10,7 @@
     <span>{{['start','stop'].includes(String(k))?'范围':'排查'}}</span>{{label}}<b>＋</b>
    </button>
   </div>
-  <p>开始采集 → 首个接口，最后接口 → 结束采集。排查组件以虚线指向一个接口。</p>
+  <p>单次查找可独立运行，也可连到下游传值。区间采集请成对设置开始和结束。</p>
   <el-button v-if="legacy.length&&editable" @click="convert" size="small">预览旧挂接转换</el-button>
   <p v-if="problem" class="problem">{{problem}}</p>
   <el-button v-if="editable&&node&&problem?.includes('分支缺少')" size="small" @click="emit('add','stop',node.id)">补充结束采集</el-button>
@@ -62,6 +63,37 @@ defineProps<{problem?:string}>()
 const emit=defineEmits<{(e:'add',kind:string,target?:string):void}>()
 const nodes=computed(()=>store.activeCase?.orchestration.nodes||[])
 const edges=computed(()=>store.activeCase?.orchestration.edges||[])
+async function createSample(){
+ try{await ElMessageBox.confirm('在当前项目新增一条独立用例，使用合成用户和订单，不调用外部接口。','新建示例用例')}catch{return}
+ const c=store.createCase({
+  title:'线索查订单 · 会员与支付状态',
+  description:'用手机尾号和昵称片段识别用户，再用用户编号查订单。两组数据均为合成样例。',
+  precondition:'仅使用本地合成数据，无需外部服务。',
+  steps:'打开查找会员节点，试查尾号 1234 和昵称片段。框选两节点后运行选中。',
+  expected:'青禾对应订单 O501，小青对应 O502。'
+ })
+ const id=crypto.randomUUID(),target=crypto.randomUUID()
+ const base={x:32,y:95,interface_id:''}
+ c.orchestration={
+  nodes:[
+   {...base,id,alias:'findMember',part:'start',config:{kind:'start',name:'查找会员',names:[],lookup:{
+    source:'users',rules:[{field:'tail',via:'row',key:'suffix',op:'eq'},{field:'nickname',via:'row',key:'nickname',op:'has'}],
+    maps:[{field:'id',name:'memberId'}]
+   }}},
+   {...base,x:290,id:target,alias:'findOrder',part:'query',config:{kind:'query',name:'按会员查订单',names:[],lookup:{
+    source:'orders',rules:[{field:'userId',op:'eq',via:'node',key:'findMember.memberId'}],
+    maps:[{field:'id',name:'orderId'},{field:'state',name:'payment'}]
+   }}}
+  ],edges:[{id:crypto.randomUUID(),source:id,target}]
+ }
+ c.dataset.rows=['青禾','小青'].map(nickname=>({id:crypto.randomUUID(),enabled:true,label:nickname,values:{nickname,suffix:'1234'}}))
+ store.resetRowSelection()
+ store.selectedNodeIds=[id,target]
+ store.setInspectorOpen(false)
+ store.touch()
+ await store.saveNow()
+ ElMessage.success('已选中两个数据节点，点击「运行选中」查看结果')
+}
 const legacy=computed(()=>nodes.value.filter(n=>n.components?.length))
 const node=computed(()=>{
  const n=store.activeNode
@@ -112,5 +144,5 @@ async function query(){
 .choices button{cursor:grab;border:1px solid var(--qa-border);color:var(--qa-text);background:var(--qa-surface);border-radius:7px;padding:9px 2px}
 .choices .bound{color:var(--el-color-primary);border-color:currentColor;background:#6366f111}
 .parts h4{border-top:1px solid var(--qa-border);padding-top:14px}
-.palette{display:grid;gap:6px}.palette button{display:flex;align-items:center;gap:10px;background:var(--el-bg-color);color:var(--el-text-color-primary);border:1px solid var(--el-border-color-light);border-radius:8px;padding:10px;cursor:grab;font-weight:600}.palette button:hover{border-color:var(--el-color-primary)}.palette span{background:var(--el-color-primary-light-9);color:var(--el-color-primary);font-size:11px;padding:3px 6px;border-radius:4px}.palette b{margin-left:auto;color:var(--el-color-primary)}.parts p.problem{color:var(--el-color-danger)}
+.demo-new{width:100%;margin:10px 0}.palette{display:grid;gap:6px}.palette button{display:flex;align-items:center;gap:10px;background:var(--el-bg-color);color:var(--el-text-color-primary);border:1px solid var(--el-border-color-light);border-radius:8px;padding:10px;cursor:grab;font-weight:600}.palette button:hover{border-color:var(--el-color-primary)}.palette span{background:var(--el-color-primary-light-9);color:var(--el-color-primary);font-size:11px;padding:3px 6px;border-radius:4px}.palette b{margin-left:auto;color:var(--el-color-primary)}.parts p.problem{color:var(--el-color-danger)}
 </style>

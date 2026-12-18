@@ -66,6 +66,8 @@ class RunRequest(BaseModel):
     scope: str = Field(default="all")
     write_back: bool = True
     capture_logs: bool = True
+    selection: Optional[List[str]] = None
+    inputs: Dict[str, Dict[str, str]] = Field(default_factory=dict)
 
 
 class MarkRequest(BaseModel):
@@ -497,6 +499,24 @@ async def run_v3_case(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="测试用例不存在")
     if body.mode not in ("single", "batch"):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="mode 仅支持 single 或 batch")
+    case = copy.deepcopy(case)
+    case["_inputs"] = body.inputs
+    case["_catalogs"] = {}
+    if body.selection is not None:
+        selected = set(body.selection)
+        flow = case["orchestration"]
+        flow["nodes"] = [n for n in flow["nodes"] if n["id"] in selected and not n.get("disabled")]
+        if not selected or len(flow["nodes"]) != len(selected) or body.mode != "single":
+            raise HTTPException(400, "请只选择启用的节点，并使用单行运行")
+        if any(e["target"] in selected and e["source"] not in selected for e in flow["edges"]):
+            raise HTTPException(400, "选区缺少上游，请补选依赖节点")
+        flow["edges"] = [e for e in flow["edges"] if e["source"] in selected and e["target"] in selected]
+    if any(((n.get("config") or {}).get("lookup") or {}).get("source","").startswith("db:")
+           for n in case["orchestration"]["nodes"]):
+        from app.api.v1.records import access
+        from app.services.v3_lookup import catalogs
+        await access(project_id, current_user, db)
+        case["_catalogs"] = catalogs(project_id, env.name, current_user.username)
     scope = body.scope if body.scope in ("all", "main") else "all"
     trace_id = f"v3-{uuid.uuid4().hex[:12]}"
     runtime_meta = {
@@ -530,6 +550,11 @@ async def run_v3_case(
     except Exception as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"运行失败：{exc}") from exc
 
+    if body.selection is not None:
+        return ok({"summary": result["summary"], "rows": [
+            [{k: n.get(k) for k in ("alias", "status", "reason", "extracted_vars")} for n in r["node_results"]]
+            for r in result["row_results"]]})
+    case = next(c for c in payload["cases"] if str(c["id"]) == str(case_id))
     execution_logs = result.get("execution_logs") or []
     run_meta = result.get("run_meta") if isinstance(result.get("run_meta"), dict) else {}
     if not run_meta:
@@ -600,6 +625,8 @@ async def run_v3_case(
         return ok({"run": _serialize_run(run), "payload": payload, "case": case}, message="simulation finished")
 
     # Case state update
+    case["conclusion_source"] = "自动"
+    case["conclusion_time"] = _now_iso()
     old_needs_final = old_needs
     case["status"] = new_status
     case["pass_sublabel"] = sublabel
@@ -685,6 +712,8 @@ async def mark_v3_case(
     case["needs_retest"] = False
     case["needs_retest_reason"] = ""
     case["updated_at"] = _now_iso()
+    case["conclusion_source"] = "手工"
+    case["conclusion_time"] = _now_iso()
     note = (body.note or "").strip() or {"passed": "人工确认通过", "failed": "人工标记失败", "blocked": "人工标记阻塞"}[body.mark]
     _append_event(db, project_id, case_id, old_status, new_status, False, "manual", current_user, note)
     row.payload = payload

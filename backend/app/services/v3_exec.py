@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from app.services.v3_lookup import resolve as resolve_lookup, references
 from app.services.v3_components import scoped_nodes, simulate, project_flow
 import random
 from threading import Lock
@@ -655,6 +656,9 @@ def _build_run_graph(case: Dict[str, Any], interfaces_by_id: Dict[str, Dict[str,
     for n in runnable:
         iface = interfaces_by_id.get(n.get("interface_id"))
         cfg = effective_node_config(n, iface)
+        for ref in references(n.get("lookup") or {}):
+            if alias_to_id.get(ref) not in ancestors[n["id"]]:
+                errors.append(f"组件依赖 {ref}，请连线并包含上游节点")
         param_placeholders = _collect_placeholders({k: cfg[k] for k in ("path", "headers", "query", "body")})
         assertion_placeholders = _collect_placeholders(cfg["assertions"])
         for ph in (param_placeholders | assertion_placeholders):
@@ -1314,6 +1318,10 @@ async def run_orchestration(
         collector.scope = scoped_nodes(graph)
         mock_nodes = {}
         for node in graph["runnable"]:
+            if (node.get("lookup") or {}).get("source","").startswith("db:"):
+                cfg = node["lookup"]
+                if cfg["source"] not in case.get("_catalogs", {}) or cfg.get("env") != env_display_name:
+                    raise V3PreflightError("请在当前环境重新选择已授权的来源")
             if node.get("mock_id") is not None:
                 scene = (scenes or {}).get(node["mock_id"])
                 if not scene or scene["interface_id"] != node["interface_id"]:
@@ -1370,6 +1378,7 @@ async def run_orchestration(
                 },
             )
             outputs_by_alias: Dict[str, Dict[str, Any]] = {}
+            responses = {}
             results_by_node: Dict[str, Dict[str, Any]] = {}
             indeg = {nid: len(graph["in_edges"][nid]) for nid in graph["runnable_ids"]}
             ready = [n["id"] for n in graph["runnable"] if indeg[n["id"]] == 0]
@@ -1379,6 +1388,19 @@ async def run_orchestration(
             async def run_node(nid: str) -> Dict[str, Any]:
                 node = node_by_id[nid]
                 iface = graph["ifaces"].get(node.get("interface_id"))
+                if node.get("lookup"):
+                    res = _skip_result(node, None, "")
+                    res.update(attempt_count=1, op_name=node["config"]["name"])
+                    try:
+                        found = await resolve_lookup(node["lookup"], resolved, outputs_by_alias, responses,
+                                       case.get("_inputs", {}).get(nid, {}), case.get("_catalogs", {}), env_display_name)
+                        outputs_by_alias[node["alias"]] = found["values"]
+                        res.update(status="passed", extracted_vars=_mask_log_value(found["values"]),
+                                   response={"json": {"count": found["count"]}})
+                    except (ValueError, KeyError, TypeError) as exc:
+                        reason = str(exc) if type(exc) == ValueError and not str(exc).isascii() else "字段格式或转换错误"
+                        res.update(status="failed", reason=reason, error=reason)
+                    return res
                 scene = mock_nodes.get(nid)
                 res = await _execute_node_once(node, iface, env, env_ctx, resolved, outputs_by_alias,
                                                collector=collector, scene=scene)
@@ -1386,6 +1408,7 @@ async def run_orchestration(
                     res["mock"] = {k: scene[k] for k in ("id", "name", "version")}
                 if res["status"] == "passed":
                     alias = res["alias"]
+                    responses[alias] = (res.get("response") or {}).get("json")
                     outputs_by_alias[alias] = dict(res.get("_raw_extracted") or {})
                 return res
 
@@ -1580,6 +1603,7 @@ async def run_orchestration(
                 "stop_trial_failed": stopped_after_trial,
             },
         )
+        sample_nodes = [n for n in graph["runnable"] if (n.get("lookup") or {}).get("source") in ("users","orders","resources")]
         run_meta = {
             "trace_id": trace_id,
             "actor_id": actor_id,
@@ -1592,7 +1616,8 @@ async def run_orchestration(
             "finished_at": finished_iso,
             "capture_logs": capture,
             "mock_scenes": [{"node_id": key, "name": s["name"], "version": s["version"]}
-                            for key, s in mock_nodes.items()],
+                            for key, s in mock_nodes.items()] + [
+                {"node_id":n["id"],"name":"合成查询样例","version":1} for n in sample_nodes],
             "topology": {"nodes": [{"id": n["id"], "alias": n.get("alias")} for n in case["orchestration"]["nodes"]],
                          "edges": [{"source": e["source"], "target": e["target"]}
                                    for e in case["orchestration"].get("edges", [])]},

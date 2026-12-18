@@ -80,6 +80,15 @@ def project_flow(case):
     """Compile component ports into anchors without scheduling diagnostic tools as HTTP calls."""
     flow = case.get("orchestration") or {}
     nodes = flow.get("nodes", [])
+    def executable(n):
+        return n.get("part") in ("start", "query", "extract") and (n.get("config") or {}).get("lookup")
+
+    removed = {n["id"] for n in nodes if n.get("part") and n.get("disabled") and not executable(n)}
+    nodes = [dict(n, interface_id="", lookup=n["config"]["lookup"], part=None) if executable(n) else {k:v for k,v in n.items() if k!="lookup"}
+             for n in nodes if n["id"] not in removed]
+    edges = [e for e in flow.get("edges", []) if e["source"] not in removed and e["target"] not in removed]
+    flow = dict(flow, nodes=nodes, edges=edges)
+    case = dict(case, orchestration=flow)
     tools = {n["id"]: n["part"] for n in nodes if n.get("part")}
     if not tools:
         return case

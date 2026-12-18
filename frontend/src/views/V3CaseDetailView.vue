@@ -1656,7 +1656,7 @@ function formatInlineValue(value: unknown, max = 200): string {
 
 <style scoped>
 .v3-detail-page {
-  max-width: 1420px;
+  max-width: 1800px;
   margin: 0 auto;
   padding-bottom: 40px;
 }

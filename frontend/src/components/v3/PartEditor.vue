@@ -16,15 +16,33 @@
     <p v-if="node">仅当前节点自动保存 · {{parts[form.kind]}} · {{linked?.alias||'尚未连线'}} · {{form.id?'引用 v'+form.version:'独立配置'}}</p>
     <el-form label-position="top" :disabled="!write" @submit.prevent>
      <el-form-item label="名称"><el-input maxlength="60" v-model="form.name"/></el-form-item>
-     <el-form-item label="组件类型"><el-select v-model="form.kind" :disabled="!!node||!!form.id"><el-option v-for="(label,key) in parts" :label="label" :value="key"/></el-select></el-form-item>
-     <el-form-item label="用途"><el-input v-model="form.note" type="textarea" maxlength="300"/></el-form-item>
-     <template v-if="['logs','query'].includes(form.kind)">
+     <el-form-item v-if="!node" label="组件类型"><el-select v-model="form.kind" :disabled="!!node||!!form.id"><el-option v-for="(label,key) in parts" :label="label" :value="key"/></el-select></el-form-item>
+     <el-form-item v-if="!node||form.note" label="用途"><el-input v-model="form.note" type="textarea" maxlength="300"/></el-form-item>
+     <fieldset :disabled="!write" style="border:none;margin:0;padding:0;min-width:0">
+      <LookupEditor @pick="(values:any)=>node&&emit('pick',node.id,values)" :key="env" :env="env" v-if="['start','query','extract'].includes(form.kind)" :form="form" :node="node"/>
+      <template v-if="form.kind==='stop'">
+       <p>连接区间末端，汇总同一数据行的节点与结论。中止或失败时自动停止。</p>
+       <el-checkbox v-model="form.onlyFailures">仅展示异常</el-checkbox>
+       <el-form-item label="对比各节点响应字段（可选）"><el-input v-model="form.scopeField" placeholder="data.state"/></el-form-item>
+       <pre>{{summary}}</pre>
+       <el-button v-if="summary!=='暂无范围记录'" size="small" @click="copySnippet(summary)">复制范围摘要留证</el-button>
+      </template>
+      <template v-if="form.kind==='analysis'">
+       <el-form-item label="比对字段（响应 JSON 路径）"><el-input v-model="form.comparePath" placeholder="data.state"/></el-form-item>
+       <el-form-item label="期望值"><el-input v-model="form.expected"/></el-form-item>
+       <el-form-item label="不一致时的归因建议"><el-select v-model="form.category"><el-option v-for="cause in ['待研判','产品失败','环境故障','数据问题']" :value="cause"/></el-select></el-form-item>
+       <pre>{{analysis}}</pre>
+       <el-button size="small" @click="copySnippet(analysis)">复制比对摘要留证</el-button>
+      </template>
+      </fieldset>
+      <template v-if="form.kind==='logs'||(form.kind==='query'&&!form.lookup)">
       <el-form-item :label="'日志来源 · '+env">
        <el-select multiple clearable v-model="form.names" placeholder="选择要读取的来源" @change="form.env=env;result=''">
         <el-option v-for="s in sources" :label="s.name+(s.sample?' · 隔离样例':' · '+s.kind)" :value="s.name"/>
        </el-select>
       </el-form-item>
-      <el-form-item label="日志关键词（可选）"><el-input v-model="form.keyword" maxlength="120"/></el-form-item>
+      <el-form-item label="使用本行输出作为查询关键词"><el-select v-model="form.logRef" clearable placeholder="手动填写或选择上游输出"><el-option v-for="key in Object.keys(logVars)" :value="key" :label="key"/></el-select></el-form-item>
+      <el-form-item v-if="!form.logRef" label="日志关键词（可选）"><el-input v-model="form.keyword" maxlength="120"/></el-form-item>
       <el-form-item label="关联 Trace ID"><el-input v-model="form.trace" maxlength="120" placeholder="未提供时仅为候选匹配"/></el-form-item>
       <el-form-item label="请求时间（含时区）"><el-input v-model="form.point" placeholder="ISO 8601，例如 2026-12-18T09:30:00+08:00"/><el-button link @click="form.point=new Date().toISOString()">使用当前时间</el-button></el-form-item>
       <el-form-item label="容器最近秒数 / 每来源尾行上限"><el-input-number style="width:48%" v-model="form.seconds" :min="1" :max="3600"/><el-input-number style="width:48%" v-model="form.limit" :min="1" :max="500"/></el-form-item>
@@ -50,6 +68,8 @@
  </aside>
 </template>
 <script setup lang="ts">
+import LookupEditor from './LookupEditor.vue'
+import {capturePlan} from '@/utils/capture'
 import {computed,ref,watch} from 'vue'
 import {ElMessage,ElMessageBox,ElDialog} from 'element-plus'
 import {useV3WorkspaceStore,type V3Node} from '@/stores/v3Workspace'
@@ -57,7 +77,7 @@ import {useAppStore} from '@/stores/app'
 import {parts} from '@/utils/nodeParts'
 import {http} from '@/api/client'
 import {maskSensitiveValue} from '@/utils/v3Evidence'
-const props=defineProps<{node?:V3Node;compact?:boolean}>(),emit=defineEmits(['close','add'])
+const props=defineProps<{node?:V3Node;compact?:boolean}>(),emit=defineEmits(['close','add','pick'])
 const store=useV3WorkspaceStore(),app=useAppStore(),search=ref(''),form=ref<any>(),visible=ref(false),sources=ref<any[]>([]),result=ref('')
 const write=computed(()=>app.canWriteAsset&&!store.running)
 const env=computed(()=>store.envs.find(e=>e.id===store.envId)?.name||'')
@@ -67,6 +87,22 @@ const filtered=computed(()=>templates.value.filter(t=>[t.name,parts[t.kind],...t
 const current=computed(()=>templates.value.find(t=>t.id===form.value?.id))
 const refs=computed(()=>store.cases.filter(c=>c.orchestration.nodes.some(n=>n.config?.id===form.value?.id)))
 const linked=computed(()=>store.activeCase?.orchestration.nodes.find(n=>store.activeCase?.orchestration.edges.some(e=>e.source===props.node?.id&&e.target===n.id||e.target===props.node?.id&&e.source===n.id)))
+const runNodes=computed(()=>store.realLatestRun?.results?.[store.activeRunRowIndex]?.node_results||[])
+const summary=computed(()=>{
+ const group=capturePlan(store.activeCase?.orchestration).groups.get(props.node?.id||'')
+ return runNodes.value.filter((n:any)=>group?.has(n.node_id)&&(!form.value.onlyFailures||n.status!=='passed')).map((n:any)=>{
+  const field=form.value.scopeField
+  const val=field?field.split('.').reduce((a:any,k:string)=>a?.[k],maskSensitiveValue(n.response?.json)):undefined
+  return n.alias+' · '+n.status+(field?' · '+field+' = '+(JSON.stringify(val)??'缺失'):'')
+ }).join('\n')||'暂无范围记录'
+})
+async function copySnippet(value:string){await navigator.clipboard.writeText(value);ElMessage.success('已复制，可粘贴到当前批次证据')}
+const analysis=computed(()=>{
+ const item=runNodes.value.find((n:any)=>n.node_id===linked.value?.id)
+ if(!item)return '连接目标接口并运行后比对'
+ const actual=(form.value.comparePath||'').split('.').reduce((a:any,k:string)=>a?.[k],maskSensitiveValue(item.response?.json))
+ return actual===undefined?'未找到字段 · '+(item.error||item.status):'实际值 '+JSON.stringify(actual)+(String(actual)===form.value.expected?' · 符合预期':' · 不一致，建议归因 '+(form.value.category||'待研判')+'，请人工确认')
+})
 const evidence=computed(()=>JSON.stringify(maskSensitiveValue(store.realLatestRun?.results?.[store.activeRunRowIndex]?.node_results?.find((n:any)=>n.node_id===linked.value?.id)||'暂无记录'),null,2))
 watch(()=>JSON.stringify(form.value),()=>result.value='')
 
@@ -88,10 +124,14 @@ watch([env,base],async()=>{
  if(write.value&&name){const response=await http.get(key,{params:{env:name}})
  if(name===env.value&&key===base.value)sources.value=response.data}
 },{immediate:true})
+const logVars=computed(()=>Object.fromEntries(runNodes.value.flatMap((n:any)=>Object.entries(n.extracted_vars||{}).map(([k,val])=>[n.alias+'.'+k,val]))))
+watch(()=>store.activeRunRowIndex,()=>result.value='')
 async function preview(){
  const snapshot=JSON.stringify(form.value)
  result.value=''
- const data=(await http.post(base.value+'/query',form.value)).data
+ const keyword=form.value.logRef?logVars.value[form.value.logRef]:form.value.keyword
+ if(form.value.logRef&&(keyword==null||!String(keyword).trim()))return ElMessage.warning('当前数据行缺少该字段')
+ const data=(await http.post(base.value+'/query',{...form.value,keyword})).data
  if(snapshot===JSON.stringify(form.value)&&env.value===form.value.env)result.value=JSON.stringify(data,null,2)
 }
 async function copyResult(){await navigator.clipboard.writeText(result.value);ElMessage.success('可粘贴到测试记录')}
@@ -120,8 +160,9 @@ async function remove(){
 </script>
 <style scoped>
 .editor{background:var(--el-bg-color);padding:16px;border:1px solid var(--el-border-color);border-radius:12px;margin-bottom:12px}
-.compact{padding:6px;border:0}.side{position:absolute;z-index:25;right:0;top:0;bottom:0;width:min(394px,92vw);overflow:auto;box-shadow:-6px 0 25px #2341;margin:0}
+.compact{padding:6px;border:0}.side{position:relative;flex:0 0 clamp(340px,26vw,420px);min-width:0;z-index:12;overflow:auto;box-shadow:-6px 0 25px #2341;margin:0}
 .head,.actions{display:flex;gap:6px;align-items:center;justify-content:space-between;margin:6px 0;flex-wrap:wrap}
 .entry{cursor:pointer;background:none;border:none;color:var(--el-color-primary);text-align:left}
 .cfg{font-size:13px}.cfg pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:220px;overflow:auto;background:var(--el-fill-color-light);padding:10px}.actions{margin-top:18px;justify-content:flex-start}
+@media(max-width:1200px){.side{position:absolute;top:110px;bottom:0;right:0;width:min(380px,92vw)}}.side .head{position:sticky;top:-16px;z-index:3;background:var(--el-bg-color);padding:10px 0}
 </style>
