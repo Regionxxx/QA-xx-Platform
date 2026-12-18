@@ -14,16 +14,9 @@
   <el-button v-if="legacy.length&&editable" @click="convert" size="small">预览旧挂接转换</el-button>
   <p v-if="problem" class="problem">{{problem}}</p>
   <el-button v-if="editable&&node&&problem?.includes('分支缺少')" size="small" @click="emit('add','stop',node.id)">补充结束采集</el-button>
-  <p v-if="!node">选中画布接口可设置 Mock 或查看关联的排查信息。</p>
+  <p v-if="!node">点击接口，在右侧配置 Mock 或查看排查信息。</p>
   <template v-if="node">
    <p v-if="!store.logCaptureEnabled">总开关已关闭，本次运行不会采集日志。</p>
-   <strong>请求方式</strong>
-   <el-select :model-value="node.mock_id||'real'" :disabled="!editable" @change="bind">
-    <el-option label="真实请求" value="real"/>
-    <el-option v-for="m in mocks" :key="m.id" :value="m.id" :label="'Mock · '+m.name+' v'+m.version"/>
-   </el-select>
-   <p v-if="node.mock_id">仅该接口使用模拟响应，其他真实请求仍会发送。</p>
-   <MockScenes :key="node.interface_id" :interface-id="node.interface_id"/>
    <template v-if="linked.length">
     <h4>{{node.alias}} · {{run?'运行 #'+run.id:'未运行'}}</h4>
     <el-select v-if="run" :model-value="store.activeRunRowIndex" @change="(v:number)=>store.activeRunRowIndex=v">
@@ -56,7 +49,7 @@ import {maskSensitiveValue} from '@/utils/v3Evidence'
 import {parts} from '@/utils/nodeParts'
 import {api} from '@/api/client'
 import PartEditor from './PartEditor.vue'
-import MockScenes from './MockScenes.vue'
+
 const store=useV3WorkspaceStore(),app=useAppStore()
 const editable=computed(()=>app.canWriteAsset&&!store.running)
 defineProps<{problem?:string}>()
@@ -110,12 +103,7 @@ async function convert(){
   store.updateNode(n.id,{components:[]})
  }
 }
-const mocks=computed(()=>store.workspace?.mocks?.filter(m=>m.interface_id===node.value?.interface_id))
 function has(k:string){return linked.value.includes(k)}
-function bind(id:string){
- if(node.value&&editable.value)store.updateNode(node.value.id,{mock_id:id==='real'?null:id})
-}
-
 const run=computed(()=>store.realLatestRun)
 const row=computed(()=>run.value?.results?.[store.activeRunRowIndex])
 const result=computed(()=>row.value?.node_results?.find((r:any)=>r.node_id===node.value?.id))

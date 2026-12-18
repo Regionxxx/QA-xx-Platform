@@ -18,10 +18,20 @@
         <span>{{ iface?.summary || '未填写中文摘要' }}</span>
         <span class="insp-debug v3-status-pill" :class="debugPillClass"> {{ debugStatusLabel }} </span>
       </div>
-      <div v-if="!store.inspectorPinned" class="pin-hint">面板为半浮层：点击画布空白自动收起；点击图钉可固定</div>
+      <div class="request-switch">
+        <span>请求方式</span>
+        <el-button size="small" :type="node.mock_id?'default':'primary'" :disabled="!!node.mock_id&&(!app.canWriteAsset||store.running)" @click="useReal">真实请求</el-button>
+        <el-button size="small" :type="node.mock_id?'warning':'default'" @click="activeTab='mock'">Mock 响应</el-button>
+        <small>{{node.mock_id?'当前 · 模拟':'当前 · 真实'}}</small>
+      </div>
     </div>
 
     <el-tabs v-model="activeTab" class="insp-tabs">
+      <el-tab-pane label="Mock" name="mock">
+        <div class="insp-scroll" v-if="activeTab==='mock'">
+          <MockScenes :key="node.id" :interface-id="node.interface_id" :node="node"/>
+        </div>
+      </el-tab-pane>
       <!-- 参数 -->
       <el-tab-pane label="参数" name="params">
         <div class="insp-scroll">
@@ -327,7 +337,10 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import MockScenes from './MockScenes.vue'
+import {useAppStore} from '@/stores/app'
+const app=useAppStore()
 import { Aim, Close, Delete, Document, Lock, RefreshLeft, Warning } from '@element-plus/icons-vue'
 import { useV3WorkspaceStore } from '@/stores/v3Workspace'
 import type { V3Interface, V3Node } from '@/stores/v3Workspace'
@@ -355,6 +368,22 @@ const editingAssertions = ref(false)
 const assertionsDraft = ref('')
 
 const node = computed<V3Node | null>(() => store.activeNode)
+async function useReal(){
+ const current=node.value
+ if(!current?.mock_id){activeTab.value='params';return}
+ const cid=store.activeCaseId
+ try{await ElMessageBox.confirm('下次运行此节点将发送真实请求。保留原场景及其他节点绑定。','切回真实请求',{confirmButtonText:'解绑并切回真实'})}catch{return}
+ if(node.value?.id!==current.id||store.activeCaseId!==cid)return
+ try{
+  await store.saveMockChange(w=>{
+   const n=w.cases.find(c=>c.id===cid)?.orchestration.nodes.find(x=>x.id===current.id)
+   if(!n||n.mock_id!==current.mock_id)throw Error('节点已变化')
+   n.mock_id=null
+  })
+  activeTab.value='params'
+  ElMessage.success('已切回真实请求')
+ }catch{ElMessage.error('解绑失败，原场景仍生效')}
+}
 const iface = computed<V3Interface | undefined>(() => (node.value ? store.interfacesById[node.value.interface_id] : undefined))
 const cfg = computed(() => effectiveNodeConfig(node.value as V3Node, iface.value))
 const debugStatusLabel = computed(() => {
@@ -812,4 +841,7 @@ html.dark .result-assertion.fail { background: rgba(185, 28, 28, 0.08); }
 .v3-mono-input :deep(textarea) { font-family: 'JetBrains Mono', Consolas, Monaco, monospace; font-size: 11.5px; line-height: 1.55; }
 .node-expected { font-size: 9.5px; font-weight: 700; color: #b45309; background: #fef3c7; border-radius: 4px; padding: 1px 5px; line-height: 16px; }
 html.dark .node-expected { color: #fcd34d; background: rgba(180, 83, 9, 0.28); }
+.request-switch{display:flex;align-items:center;gap:6px;margin-top:10px;font-size:12px}.request-switch .el-button{margin:0}.request-switch small{color:var(--qa-muted);margin-left:auto}
+.insp-tabs :deep(.el-tabs__item){padding:0 8px;font-size:12px}
+@media(min-width:1250px){.v3-inspector{position:relative;top:auto;right:auto;bottom:auto;flex:0 0 clamp(370px,27vw,450px);border-radius:0;box-shadow:none}}
 </style>

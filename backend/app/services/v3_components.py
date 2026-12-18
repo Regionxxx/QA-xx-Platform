@@ -51,8 +51,9 @@ def validate_assets(payload):
         for node in case.get("orchestration", {}).get("nodes", []):
             if "part" in node:
                 check(isinstance(node["part"], str) and node["part"] in PARTS, "未知组件类型")
-                check(not node.get("interface_id") and not node.get("mock_id") and not node.get("disabled"),
-                      "独立组件不能携带接口或 Mock 配置，也不能单独禁用")
+                check(not node.get("interface_id") and node.get("mock_id") is None,
+                      "独立组件不能携带接口或 Mock 配置")
+                check(isinstance(node.get("disabled", False), bool), "组件禁用标记应为布尔值")
             key = node.get("mock_id")
             if key is not None:
                 check(isinstance(key, str) and key in scenes and scenes[key]["interface_id"] == node.get("interface_id"),

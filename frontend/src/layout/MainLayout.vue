@@ -110,7 +110,7 @@
       </div>
 
       <div v-if="!store.sidebarCollapsed" class="sidebar-footer">
-        <span class="ver-pill">v3.6 · Automation Workbench</span>
+        <span class="ver-pill">v3.7 · Automation Workbench</span>
       </div>
     </el-aside>
 
@@ -171,7 +171,7 @@
         </div>
       </el-header>
 
-      <el-main class="main-content" :class="{ 'flush-content': route.path.startsWith('/orchestration') }">
+      <el-main class="main-content" :class="{ 'flush-content': route.path.startsWith('/orchestration'), 'cases-content':route.path==='/test-cases' }">
         <router-view v-slot="{ Component }">
           <transition name="fade-slide" mode="out-in">
             <component :is="Component" />
@@ -549,6 +549,7 @@ function handleLogout() {
   overflow: hidden;
   height: calc(100vh - 62px);
 }
+.main-content.cases-content{overflow:hidden;min-height:0;padding:clamp(10px,2vh,22px) clamp(12px,1.6vw,26px)}
 .nav-shade { display: none; }
 @media (max-width: 1360px) {
   .catalog-trigger-text, .catalog-kbd, .user-name { display: none; }

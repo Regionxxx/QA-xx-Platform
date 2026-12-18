@@ -271,7 +271,7 @@
         </div>
         <template v-else>
           <div ref="canvasWrapRef" class="canvas-wrap" @dragover.prevent @drop.prevent="onCanvasDrop" @wheel="onCanvasWheel">
-            <V3Canvas @box="selectBox"
+            <V3Canvas @box="selectBox" :mocks="store.workspace?.mocks" @mock="openMock"
               @parts="(id:string)=>{libTab='parts';store.selectedNodeIds=[id];store.setInspectorOpen(false)}"
               :nodes="activeCase.orchestration?.nodes || []"
               :edges="activeCase.orchestration?.edges || []"
@@ -675,6 +675,11 @@ async function askInputs(nodes:any[],single=true){
  }
  return inputs
 }
+function requestSummary(nodes: import('@/stores/v3Workspace').V3Node[]){
+ const real=nodes.filter(n=>!n.part&&!n.mock_id).map(n=>n.alias)
+ const simulated=nodes.filter(n=>n.mock_id||['users','orders','resources'].includes(n.config?.lookup?.source)).map(n=>n.alias+'（'+(store.workspace?.mocks?.find(m=>m.id===n.mock_id)?.name||'合成查询')+'）')
+ return '真实请求 '+real.length+' 个 '+real.join('、')+'。模拟 '+simulated.length+' 个 '+simulated.join('、')
+}
 async function runSelection(){
  const c=activeCase.value
  if(!c||!canEdit.value||!store.projectId||!store.envId)return
@@ -689,10 +694,9 @@ async function runSelection(){
  }
  const real=picked.value.filter(n=>!n.part&&!n.mock_id)
  const mocks=picked.value.filter(n=>n.mock_id)
- const names=picked.value.map(n=>n.config?.name||n.alias)
  const current=historyKey.value,environment=store.envId
- if(real.length)try{
-  await ElMessageBox.confirm('环境 '+store.envs.find(e=>e.id===store.envId)?.name+' · 真实请求 '+real.length+' · Mock '+mocks.length+'。按依赖执行：'+names.join('、')+'。实际请求不可撤销。','局部运行确认')
+ if(real.length||mocks.length)try{
+  await ElMessageBox.confirm('环境 '+store.envs.find(e=>e.id===store.envId)?.name+' · '+requestSummary(picked.value)+'。真实请求不可撤销。','局部运行确认')
  }catch{return}
  const inputs=await askInputs(picked.value)
  if(!inputs||current!==historyKey.value||environment!==store.envId)return
@@ -884,6 +888,10 @@ function selectNode(id: string, additive = false, openInspector = true) {
       store.setInspectorOpen(false)
     }
   }
+}
+function openMock(id:string){
+ selectNode(id,false,true)
+ store.requestInspectorTab('mock')
 }
 function onSelectNode(payload: { id: string; additive: boolean }) {
   selectNode(payload.id,payload.additive,true)
@@ -1176,8 +1184,10 @@ async function chooseScope(scope: 'all' | 'main') {
 
 async function executeRun(mode: 'single' | 'batch', opts: any, scope: 'all' | 'main') {
   try {
-    if(activeCase.value?.orchestration.nodes.some(n=>n.mock_id||['users','orders','resources'].includes(n.config?.lookup?.source))){
-      await ElMessageBox.confirm('本次包含 Mock 或合成查询节点，未绑定模拟的其他接口仍会真实执行。模拟结果不会计入真实通过。','混合运行确认',{confirmButtonText:'确认运行'})
+    const main=scope==='main'?new Set(graphComponents().components[0]):null
+    const planned=activeCase.value?.orchestration.nodes.filter(n=>!n.disabled&&(!main||main.has(n.id)))||[]
+    if(planned.some(n=>n.mock_id||['users','orders','resources'].includes(n.config?.lookup?.source))){
+      await ElMessageBox.confirm(requestSummary(planned)+'。模拟结果不计入真实通过。','运行范围确认',{confirmButtonText:'确认运行'})
     }
     const inputs=await askInputs(activeCase.value?.orchestration.nodes.filter(n=>!n.disabled)||[],mode==="single")
     if(!inputs)return
