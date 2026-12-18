@@ -13,7 +13,11 @@ def test_journal(ctx):
     c["dataset"]=dict(mode="static",rows=[dict(id=i,enabled=True,values=dict(order=i)) for i in ["O501","O502"]])
     c["orchestration"]=dict(nodes=nodes,edges=[dict(id="e",source="logOpen",target="logClose")])
     def run(code):
-        client.put(ws,headers=headers,json={"payload":payload}).raise_for_status()
+        saved=client.put(ws,headers=headers,json={"payload":payload})
+        if code==400 and nodes[1].get("disabled"):
+            assert saved.status_code==400
+            return
+        saved.raise_for_status()
         r=client.post(base+"/v3/cases/"+c["id"]+"/run",headers=headers,json=dict(mode="batch",first_row_trial=False))
         assert r.status_code==code,r.text[:350]
         return r.json()

@@ -254,7 +254,7 @@
         <div v-if="picked.length" class="batchbar">
          <strong>已选 {{picked.length}} · 接口 {{picked.filter(n=>!n.part).length}} / 组件 {{picked.filter(n=>n.part).length}}</strong>
          <el-button size="small" type="primary" :disabled="!canEdit" @click="runSelection">运行选中</el-button>
-         <el-button v-if="picked.length===1&&canEndHere" size="small" :disabled="!canEdit" @click="addPart('logClose',picked[0].id)">补齐结束日志采集</el-button>
+         <el-button v-if="picked.length===1&&picked[0].pairId" size="small" @click="locatePair">定位配对端</el-button>
          <el-button size="small" :disabled="!canEdit" @click="togglePicked(false)">启用</el-button>
          <el-button size="small" :disabled="!canEdit" @click="togglePicked(true)">禁用</el-button>
          <el-button size="small" v-if="picked.length>1" :disabled="!canEdit" @click="arrange(false)">左对齐</el-button>
@@ -417,6 +417,7 @@ const envModel = computed({
 
 import PartEditor from '@/components/v3/PartEditor.vue'
 import NodeParts from '@/components/v3/NodeParts.vue'
+import {pairedIds,validPairs} from '@/stores/v3Workspace'
 import {capturePlan} from '@/utils/capture'
 import {parts} from '@/utils/nodeParts'
 const plan=computed(()=>capturePlan(activeCase.value?.orchestration))
@@ -641,7 +642,7 @@ function restore(redo:boolean){
 async function togglePicked(disabled:boolean){
  const flow=activeCase.value?.orchestration
  if(!flow||!canEdit.value)return
- const ids=new Set(store.selectedNodeIds)
+ const ids=new Set(pairedIds(flow,store.selectedNodeIds))
  const next=flow.nodes.map(n=>ids.has(n.id)?{...n,disabled}:n)
  const issue=capturePlan({...flow,nodes:next}).error
  if(issue&&!plan.value.error){
@@ -835,13 +836,13 @@ function addInterfaceNode(iface: any, x?: number, y?: number) {
     markNormalInspection()
   }
 }
-const canEndHere=computed(()=>{
- const g=activeCase.value?.orchestration,n=picked.value[0]
- if(!g||!n||n.disabled||g.edges.some(e=>e.source===n.id))return false
- const ids=new Set([n.id])
- for(const _ of g.nodes)for(const e of g.edges)if(ids.has(e.target))ids.add(e.source)
- return g.nodes.filter(k=>ids.has(k.id)&&k.part==='logOpen').length>g.nodes.filter(k=>ids.has(k.id)&&k.part==='logClose').length
-})
+function locatePair(){
+ const p=picked.value[0]
+ const other=activeCase.value?.orchestration.nodes.find(n=>n.id!==p.id&&n.pairId===p.pairId)
+ if(!other)return
+ selectNode(other.id)
+ nextTick(()=>canvasWrapRef.value?.scrollTo({left:Math.max(0,other.x-100),top:Math.max(0,other.y-100),behavior:'smooth'}))
+}
 function addPart(kind:string,target?:string,x?:number,y?:number){
  const template=store.workspace?.templates?.find(t=>t.id===kind&&!t.archived)
  if(template)kind=template.kind
@@ -853,7 +854,14 @@ function addPart(kind:string,target?:string,x?:number,y?:number){
  const px=Math.max(8,x??(t?t.x+(['stop','logClose'].includes(kind)?240:-214):(wrap?.scrollLeft||0)+36))
  let py=Math.max(8,y??(t?t.y+140:(wrap?.scrollTop||0)+28))
  while(flow.nodes.some(n=>Math.abs(n.x-px)<190&&Math.abs(n.y-py)<108))py+=124
- flow.nodes.push({id,alias:id,interface_id:'',part:kind,config:template?JSON.parse(JSON.stringify(template)):undefined,x:px,y:py})
+ if(kind==='logOpen'||kind==='logClose'){
+  const end=id+'_end'
+  flow.nodes.push(
+    {id,alias:id,interface_id:'',part:'logOpen',pairId:id,config:kind==='logOpen'&&template?JSON.parse(JSON.stringify(template)):undefined,x:px,y:py},
+    {id:end,alias:end,interface_id:'',part:'logClose',pairId:id,config:kind==='logClose'&&template?JSON.parse(JSON.stringify(template)):undefined,x:px+280,y:py})
+  flow.edges.push({id:crypto.randomUUID(),source:id,target:end})
+  ElMessage.success('起止已绑定。从开始节点拖向接口，可自动插入采集区间')
+ }else flow.nodes.push({id,alias:id,interface_id:'',part:kind,config:template?JSON.parse(JSON.stringify(template)):undefined,x:px,y:py})
  if(target){
   const res=['stop','logClose'].includes(kind)?store.connectNodes(target,id):store.connectNodes(id,target)
   if(!res.ok)ElMessage.warning(res.reason)
@@ -933,6 +941,8 @@ async function onDeleteEdge(edgeId: string) {
   if(endpoints.some(n=>n?.part==='start'||n?.part==='stop')){
     try{await ElMessageBox.confirm('断开后该采集范围不完整，重新连接前无法运行。','断开采集边界')}catch{return}
   }
+  const g=activeCase.value!.orchestration
+  if(!validPairs({...g,edges:g.edges.filter(e=>e.id!==edgeId)}))return ElMessage.warning('不能单独断开日志区间，请删除配对端或插入节点')
   store.removeEdge(edgeId)
 }
 function onMoveNodes(moves: Array<{ id: string; x: number; y: number }>) {
@@ -1011,15 +1021,18 @@ async function deleteSelected() {
     return
   }
   if (!store.selectedNodeIds.length) return
-  const count = store.selectedNodeIds.length
+  const g=activeCase.value!.orchestration
+  const ids=pairedIds(g,store.selectedNodeIds)
+  const count=ids.length
+  const remaining={nodes:g.nodes.filter(n=>!ids.includes(n.id)),edges:g.edges.filter(e=>!ids.includes(e.source)&&!ids.includes(e.target))}
+  if(!validPairs(remaining))return ElMessage.warning('删除将破坏日志区间，请先移除起止配对或补充路径')
   if (count > 1 || store.selectedNodeIds.some(id=>plan.value.groups.has(id))) {
     try {
-      await ElMessageBox.confirm(`确定删除选中的 ${count} 个节点及其相连连线吗？若涉及采集范围，请重新检查起止边界。`, '删除节点', { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' })
+      await ElMessageBox.confirm(`确定删除 ${count} 个节点及其连线吗？日志起止将成对删除，未选中的业务节点保留。`, '删除节点', { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' })
     } catch {
       return
     }
   }
-  const ids = [...store.selectedNodeIds]
   store.removeNodes(ids)
   ids.forEach(id=>choices.delete(id))
   store.setInspectorOpen(false)
@@ -1045,15 +1058,8 @@ async function onNodeAction(payload: { action: string; nodeId: string }) {
     return
   }
   if (action === 'delete') {
-    if (!canEdit.value) return
-    try {
-      await ElMessageBox.confirm(`确定删除节点「${node.alias}」及其相连连线吗？`, '删除节点', { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' })
-    } catch {
-      return
-    }
-    store.removeNodes([nodeId])
-    store.setInspectorOpen(false)
-    return
+    selectNode(nodeId)
+    return deleteSelected()
   }
   if (action === 'docs') {
     store.selectedNodeIds = [nodeId]

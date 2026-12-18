@@ -354,6 +354,16 @@ def _normalize_on_save(
                 "source": "system",
                 "note": note,
             })
+    from app.services.v3_components import bind_journals
+    prior={c["id"]:copy.deepcopy(c) for c in old_payload.get("cases",[])}
+    for c in payload["cases"]:
+        old=prior.get(c["id"])
+        if old:
+            try:
+                bind_journals(old)
+            except HTTPException:
+                old=None
+        bind_journals(c,old)
     validate_assets(payload)
     return events, payload
 
@@ -371,9 +381,16 @@ async def get_v3_workspace(
 ):
     await _require_project(db, project_id)
     row = await _load_workspace(db, project_id, current_user, create=True)
+    from app.services.v3_components import bind_journals
+    view=copy.deepcopy(row.payload) if row else None
+    for c in (view or {}).get("cases",[]):
+        try:
+            bind_journals(c)
+        except HTTPException:
+            pass  # Leave ambiguous legacy drafts intact for manual repair.
     return ok({
         "project_id": project_id,
-        "payload": row.payload if row else None,
+        "payload": view,
         "updated_at": row.updated_at.isoformat() if row and row.updated_at else None,
         "has_saved": row is not None,
     })

@@ -11,7 +11,7 @@
     <span>{{/^log[A-Z]/.test(String(k))?'日志':['start','stop'].includes(String(k))?'范围':'排查'}}</span>{{label}}<b>＋</b>
    </button>
   </div>
-  <p>单次查找可独立运行，也可连到下游传值。区间采集请成对设置开始和结束。</p>
+  <p>日志起止自动成对创建。从开始端拖向接口，结束端自动接在末尾。查询日志可独立运行。</p>
   <el-button v-if="legacy.length&&editable" @click="convert" size="small">预览旧挂接转换</el-button>
   <p v-if="problem" class="problem">{{problem}}</p>
   <el-button v-if="editable&&node&&problem?.includes('分支缺少')" size="small" @click="emit('add','stop',node.id)">补充结束采集</el-button>
@@ -90,8 +90,8 @@ async function createSample(journal=false){
  if(journal){
  const g=c.orchestration
  g.nodes[1].x=500
- g.nodes.push({...base,id:'begin',alias:'begin',x:260,part:'logOpen',config:{name:'开始日志采集',kind:'logOpen',names:['Docker-A'],env:'LOCAL',sampleOnly:true}},
- {...base,id:'finish',alias:'finish',x:740,part:'logClose',config:{name:'结束日志采集',kind:'logClose',names:[],logRef:'findOrder.orderId',requireHit:true}})
+ g.nodes.push({...base,id:'begin',pairId:'begin',alias:'begin',x:260,part:'logOpen',config:{name:'开始日志采集',kind:'logOpen',names:['Docker-A'],env:'LOCAL',sampleOnly:true}},
+ {...base,id:'finish',pairId:'begin',alias:'finish',x:740,part:'logClose',config:{name:'结束日志采集',kind:'logClose',names:[],logRef:'findOrder.orderId',requireHit:true}})
  g.edges=[id,'begin',target].map((source,i)=>({id:crypto.randomUUID(),source,target:['begin',target,'finish'][i]}))
  }
  store.resetRowSelection()
