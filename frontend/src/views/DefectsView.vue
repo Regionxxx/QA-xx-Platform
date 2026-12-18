@@ -13,15 +13,15 @@
       </div>
     </div>
 
-    <el-row :gutter="16">
+    <el-row :gutter="16" class="module-split-row">
       <!-- Left Shared Module Tree -->
-      <el-col :xs="24" :sm="24" :lg="6" class="bug-modules">
+      <el-col :xs="24" :sm="24" :lg="6" class="bug-modules module-split-tree">
         <ModuleTreePanel mode="defects" />
       </el-col>
 
       <!-- Right Triage & Bug Tracking Workspace -->
       <el-col :xs="24" :sm="24" :lg="18">
-        <el-card shadow="never">
+        <el-card shadow="never" class="module-split-card">
           <el-tabs v-model="activeTab">
             <!-- Tab 1: Failure Triage Queue -->
             <el-tab-pane name="triage">

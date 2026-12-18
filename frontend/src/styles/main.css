@@ -167,3 +167,40 @@ body,
   opacity: 0;
   transform: translateY(-4px);
 }
+
+/* ── Unified module-tree page layout (Defects / legacy API / legacy cases) ──
+   Left business-module tree and right workspace share one full-height row:
+   >=1200px: cards stretch to equal height so the right panel fills the page;
+   <1200px: stack, with a capped scrollable module tree and consistent spacing. */
+.module-split-row { align-items: stretch; }
+@media (min-width: 1200px) {
+  .module-split-row > .el-col { display: flex; flex-direction: column; }
+  .module-split-row > .el-col > .module-tree-card { flex: 1 1 auto; height: auto; }
+  .module-split-row > .el-col > .module-split-card {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: calc(100vh - 155px);
+  }
+  .module-split-row > .el-col > .module-split-card > .el-card__body {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .module-split-row > .el-col > .module-split-card > .el-card__body > .el-tabs {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .module-split-row > .el-col > .module-split-card > .el-card__body > .el-tabs > .el-tabs__content {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+}
+@media (max-width: 1199px) {
+  .module-split-row > .module-split-tree { max-height: 258px; overflow: auto; margin-bottom: 16px; }
+  .module-split-row > .module-split-tree > .module-tree-card { min-height: 0; }
+}

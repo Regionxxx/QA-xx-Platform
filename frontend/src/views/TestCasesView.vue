@@ -23,15 +23,15 @@
       </div>
     </div>
 
-    <el-row :gutter="16">
+    <el-row :gutter="16" class="module-split-row">
       <!-- Left Shared Module Tree -->
-      <el-col :xs="24" :md="6">
+      <el-col :xs="24" :lg="6" class="module-split-tree">
         <ModuleTreePanel mode="cases" />
       </el-col>
 
       <!-- Right Case Hub -->
-      <el-col :xs="24" :md="18">
-        <el-card shadow="never">
+      <el-col :xs="24" :lg="18">
+        <el-card shadow="never" class="module-split-card">
           <el-tabs v-model="activeTab">
             <el-tab-pane :label="`正式用例库 (${filteredApprovedCases.length})`" name="approved">
               <div class="filter-bar">
