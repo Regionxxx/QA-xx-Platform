@@ -180,7 +180,7 @@ async def choices(pid:int,env:str,db:AsyncSession=Depends(get_db),user=Depends(w
 
 async def read_logs(source, seconds, limit):
     if source.get("sample"):
-        return now()+" INFO 示例订单 order-001 trace=demo-001 完成\n"+now()+" WARN 示例订单 order-002 等待确认"
+        return now()+" INFO 示例订单 order-001 trace=demo-001 完成\n"+now()+" WARN 示例订单 order-002 等待确认\n"+now()+" INFO U101 O501 trace=test-501 13800001234 已支付\n"+now()+" INFO U102 O502 trace=test-502 待确认"
     kind=source["kind"]
     if kind=="Docker":
         cmd=["docker","--context",source["context"],"logs","--timestamps","--since",str(seconds)+"s","--tail",str(limit),source["container"]]
@@ -222,6 +222,7 @@ async def preview(pid:int,body:dict,db:AsyncSession=Depends(get_db),user=Depends
     names=body.get("names",[])
     if not names or len(names)>6 or not all(k in options for k in names):
         raise HTTPException(403,"未授权来源或环境不匹配")
+    from app.services.v3_journal import phone
     keyword=str(body.get("keyword",""))[:120]
     limit=max(1,min(500,int(body.get("limit",100))))
     seconds=max(1,min(3600,int(body.get("seconds",300))))
@@ -234,6 +235,7 @@ async def preview(pid:int,body:dict,db:AsyncSession=Depends(get_db),user=Depends
                 raw=await asyncio.wait_for(read_logs(source,seconds,limit),8)
             lines=[line for line in raw.splitlines()[-limit:] if keyword.lower() in line.lower()]
             item["lines"]=[re.sub(r"(?i)(authorization|cookie|password|secret|token|api.key)[\"' ]*[:=].*",r"\1=***",line)[:600] for line in lines]
+            item["lines"]=[phone.sub(lambda m:m[0][:3]+"****"+m[0][-4:],s) for s in item["lines"]]
             item["correlation"] = correlate(lines, body, seconds)
         except (ValueError,OSError,KeyError,asyncio.TimeoutError):
             item["error"]="来源不可用、超时或超过 64 KiB，请缩小范围"
@@ -278,6 +280,66 @@ def correlate(lines, body, seconds):
     delta = min(offsets,key=abs)
     state = "超出时间窗" if abs(delta)>seconds else "检查时钟偏差" if abs(delta)>30 else "ID 与时间窗匹配"
     return f"{state} · 最近偏差 {delta:+.1f} 秒 · ID 命中 {len(matches)}/{len(lines)}"
+
+
+class LogSnapshot(Base):
+    __tablename__ = "qa_log_snapshots"
+    id: Mapped[str] = mapped_column(primary_key=True)
+    project: Mapped[int]
+    run_id: Mapped[int]
+    info: Mapped[dict] = mapped_column(JSON)
+
+
+class LogReview(Base):
+    __tablename__ = "qa_log_reviews"
+    id: Mapped[str] = mapped_column(primary_key=True)
+    snapshot: Mapped[str] = mapped_column(index=True)
+    info: Mapped[dict] = mapped_column(JSON)
+
+
+@router.post("/journal-stop/{key}")
+async def cutoff(pid:int,key:str,db:AsyncSession=Depends(get_db),user=Depends(writer)):
+    from app.services.v3_journal import active
+    await access(pid,user,db)
+    ctx=active.get((pid,user.id,key))
+    if ctx is None:
+        raise HTTPException(409,"运行尚未开始或已收尾")
+    return ok(ctx.setdefault("cutoff",datetime.now(timezone.utc)).isoformat())
+
+
+@router.post("/journal/{uid}")
+async def journal(pid:int,uid:str,body:dict,db:AsyncSession=Depends(get_db),user=Depends(writer)):
+    from app.services.v3_journal import phone, digest, secret
+    await access(pid,user,db)
+    snap = await db.get(LogSnapshot,uid)
+    if not snap or snap.project != pid:
+        raise HTTPException(404,"证据不存在")
+    info = snap.info
+    allowed = sources(pid,info["env"],user)
+    if any(s["name"] not in allowed for s in info["sources"]):
+        raise HTTPException(403,"来源权限已变更")
+    if "decision" in body:
+        ids = body.get("selected",[])
+        note = str(body.get("note",""))[:300]
+        if (body["decision"] not in ("确认相符","不相符","证据不足") or not isinstance(ids,list)
+            or len(ids)>300 or any(type(i)!=int or not 0<=i<len(info["events"]) for i in ids)
+            or (not ids and body["decision"]!="证据不足") or secret.search(note)):
+            raise HTTPException(400,"请勾选依据，备注不得包含凭据")
+        db.add(LogReview(id=uuid.uuid4().hex,snapshot=uid,info=dict(at=now(),actor=user.username,
+            decision=body["decision"],selected=ids,note=phone.sub("***",note))))
+        await db.commit()
+    terms = str(body.get("q",""))[:180].split()
+    events = []
+    for i,e in enumerate(info["events"]):
+        def matches(t):
+            if phone.fullmatch(t):
+                return digest(pid,t) in e["phones"]
+            if body.get("exact"):
+                return bool(re.search(r"(?<![a-zA-Z0-9_-])"+re.escape(t)+r"(?![a-zA-Z0-9_-])",e["text"],re.I))
+            return t.lower() in e["text"].lower()
+        events.append(dict(index=i,source=e["source"],text=e["text"],hit=e["hit"],match=all(map(matches,terms))))
+    reviews = (await db.execute(select(LogReview).where(LogReview.snapshot==uid))).scalars()
+    return ok(dict(info,events=events,run=snap.run_id,reviews=sorted([r.info for r in reviews],key=lambda r:r["at"],reverse=True)))
 
 
 class DataUse(Base):

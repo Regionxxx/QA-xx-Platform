@@ -55,7 +55,7 @@
       @contextmenu.stop.prevent="openMenuFromEvent($event, node)"
     >
       <div class="node-head">
-        <span class="v3-method" :class="'m-' + methodOf(node).toLowerCase()">{{ node.part ? (node.config?.lookup?'数据':['start','stop'].includes(node.part)?'范围':'排查') : methodOf(node) }}</span>
+        <span class="v3-method" :class="'m-' + methodOf(node).toLowerCase()">{{ node.part ? (/^log[A-Z]/.test(node.part)?'日志':node.config?.lookup?'数据':['start','stop'].includes(node.part)?'范围':'排查') : methodOf(node) }}</span>
         <span class="node-op" :title="node.config?.name||ifaceOf(node)?.op_name||node.alias">{{ node.part ? node.config?.name||parts[node.part] : ifaceOf(node)?.op_name || '未绑定接口' }}</span>
         <span class="node-state" :title="stateTitle(node)">
           <span class="state-dot"></span>
@@ -64,7 +64,7 @@
           <el-icon><MoreFilled /></el-icon>
         </button>
       </div>
-      <div class="node-summary">{{ node.config?.lookup ? '输出 · '+node.config.lookup.maps.map((m:any)=>m.name).join(' / ') : node.part ? (nodes.find(n=>edges.some(e=>(e.source===node.id&&e.target===n.id)||(e.target===node.id&&e.source===n.id)))?.alias || (node.part==='stop'?'从接口连入':'拖动右侧端口连接接口')) : ifaceOf(node)?.summary || '未填写中文摘要' }}</div>
+      <div class="node-summary">{{ /^log[A-Z]/.test(node.part||'') ? (node.config?.logRef||node.config?.names?.join('、')||'点击配置采集条件') : node.config?.lookup ? '输出 · '+node.config.lookup.maps.map((m:any)=>m.name).join(' / ') : node.part ? (nodes.find(n=>edges.some(e=>(e.source===node.id&&e.target===n.id)||(e.target===node.id&&e.source===n.id)))?.alias || (node.part==='stop'?'从接口连入':'拖动右侧端口连接接口')) : ifaceOf(node)?.summary || '未填写中文摘要' }}</div>
       <div class="node-foot">
         <button v-if="node.mock_id" type="button" class="mock-chip" :title="mockLabel(node)" @pointerdown.stop @click.stop="emit('mock',node.id)">{{mockLabel(node)}}</button>
         <span v-else class="node-alias" :title="'节点别名：' + node.alias"><template v-if="node.part">{{edges.some(e=>e.target===node.id||e.source===node.id)?'已连接':'待连接'}}</template><template v-else><span class="nodes-prefix">nodes.</span>{{ node.alias }}</template></span>
@@ -74,7 +74,7 @@
       <span v-if="!node.part" class="node-status-text" :class="'txt-' + nodeDisplayStatus(node)">{{ nodeStatusLabel(node) }}</span>
 
       <span
-        v-if="hasIncoming(node.id)"
+        v-if="hasIncoming(node.id)||/^log[A-Z]/.test(node.part||'')"
         class="port port-in"
         title="入边（上游完成后执行）"
         @pointerdown.stop
@@ -83,7 +83,7 @@
       <span
         v-if="node.part!=='stop'"
         class="port port-out"
-        :title="node.config?.lookup?'拖到后续组件或接口':node.part?'拖到接口进行关联':'拖到下游接口或结束采集'"
+        :title="node.config?.lookup||/^log[A-Z]/.test(node.part||'')?'拖到后续组件或接口':node.part?'拖到接口进行关联':'拖到下游接口或结束采集'"
         @pointerdown.stop="onPortPointerDown($event, node)"
         @click.stop
       ></span>
@@ -226,7 +226,7 @@ const edgeRenders = computed<EdgeRender[]>(() => {
       if (sStatus === 'passed') state = 'passed'
       if (sStatus === 'failed' || tStatus === 'failed') state = 'failed'
       if (sStatus === 'skipped') state = 'skipped'
-      return { id: e.id, chosen:props.selectedNodeIds.includes(s.id)&&props.selectedNodeIds.includes(t.id), path, state, diagnostic: !s.config?.lookup && !!s.part && s.part!=='start', midpoint: { x: (sx + tx) / 2, y: (sy + ty) / 2 } }
+      return { id: e.id, chosen:props.selectedNodeIds.includes(s.id)&&props.selectedNodeIds.includes(t.id), path, state, diagnostic: !s.config?.lookup && !!s.part && !/^log[A-Z]/.test(s.part) && s.part!=='start', midpoint: { x: (sx + tx) / 2, y: (sy + ty) / 2 } }
     })
 })
 

@@ -254,6 +254,7 @@
         <div v-if="picked.length" class="batchbar">
          <strong>已选 {{picked.length}} · 接口 {{picked.filter(n=>!n.part).length}} / 组件 {{picked.filter(n=>n.part).length}}</strong>
          <el-button size="small" type="primary" :disabled="!canEdit" @click="runSelection">运行选中</el-button>
+         <el-button v-if="picked.length===1&&canEndHere" size="small" :disabled="!canEdit" @click="addPart('logClose',picked[0].id)">补齐结束日志采集</el-button>
          <el-button size="small" :disabled="!canEdit" @click="togglePicked(false)">启用</el-button>
          <el-button size="small" :disabled="!canEdit" @click="togglePicked(true)">禁用</el-button>
          <el-button size="small" v-if="picked.length>1" :disabled="!canEdit" @click="arrange(false)">左对齐</el-button>
@@ -306,7 +307,8 @@
             <div v-if="store.running" class="run-veil">
               <div class="run-veil-card">
                 <span class="spinner"></span>
-                <div class="run-veil-title">正在执行「{{ activeCase.title }}」…</div>
+                <el-button v-if="store.journalKey" @click="endJournal">提前截止日志采集</el-button>
+              <div class="run-veil-title">正在执行「{{ activeCase.title }}」…</div>
                 <div class="run-veil-sub">{{ store.runningMode === 'single' ? '单数据完整流程运行中，节点级延时/重试会按配置生效' : '批量数据驱动：先试跑第 1 行，通过后继续其余行；每行独立变量上下文' }}</div>
               </div>
             </div>
@@ -582,7 +584,15 @@ onBeforeUnmount(() => {
   if (store.dirty) void store.saveNow().catch(() => {})
 })
 
-import {api} from '@/api/client'
+import {api,http} from '@/api/client'
+async function endJournal(){
+ const key=store.journalKey
+ try{
+ await ElMessageBox.confirm('截止本次运行的来源日志，后续数据行不再采集。业务流程继续，结束节点返回回执。','提前截止')
+ await http.post('/projects/'+store.projectId+'/v34/journal-stop/'+key)
+ ElMessage.success('截止时间已记录')
+ }catch{}
+}
 const center=ref<HTMLElement>()
 const picked=computed(()=>activeCase.value?.orchestration.nodes.filter(n=>store.selectedNodeIds.includes(n.id))||[])
 function focusCanvas(e:PointerEvent){
@@ -663,6 +673,12 @@ watch(()=>[historyKey.value,store.envId,store.selectedRowId],()=>choices.clear()
 async function askInputs(nodes:any[],single=true){
  const inputs:Record<string,Record<string,string>>={}
  for(const n of nodes){
+  if(/^log[A-Z]/.test(n.part||'')&&n.config?.logRef==='$input'){
+    try{
+     const {value}=await ElMessageBox.prompt(n.alias+' · 手机号或订单号（批量共用）','本次查询 · 不保存到模板',{inputValidator:v=>!!v?.trim()&&v.length<=120||'请输入 1 到 120 个字符'})
+     inputs[n.id]={keyword:value}
+    }catch{return null}
+  }
   const choice=choices.get(n.id)
   if(single&&choice?.cfg===JSON.stringify(n.config?.lookup)&&choice){inputs[n.id]=choice.values;choices.delete(n.id);continue}
   for(const r of n.config?.lookup?.rules||[]){
@@ -678,13 +694,14 @@ async function askInputs(nodes:any[],single=true){
 function requestSummary(nodes: import('@/stores/v3Workspace').V3Node[]){
  const real=nodes.filter(n=>!n.part&&!n.mock_id).map(n=>n.alias)
  const simulated=nodes.filter(n=>n.mock_id||['users','orders','resources'].includes(n.config?.lookup?.source)).map(n=>n.alias+'（'+(store.workspace?.mocks?.find(m=>m.id===n.mock_id)?.name||'合成查询')+'）')
- return '真实请求 '+real.length+' 个 '+real.join('、')+'。模拟 '+simulated.length+' 个 '+simulated.join('、')
+ const logs=nodes.filter(n=>/^log[A-Z]/.test(n.part||'')).flatMap(n=>n.config?.names||[])
+ return (logs.length?'读取来源 '+logs.join('、')+'。':'')+'真实请求 '+real.length+' 个 '+real.join('、')+'。模拟 '+simulated.length+' 个 '+simulated.join('、')
 }
 async function runSelection(){
  const c=activeCase.value
  if(!c||!canEdit.value||!store.projectId||!store.envId)return
  const ids=new Set(store.selectedNodeIds)
- if(!picked.value.some(n=>!n.part||n.config?.lookup))return ElMessage.warning('区间和排查组件需连同目标接口运行，或在右侧切换为单次查找')
+ if(!picked.value.some(n=>!n.part||n.config?.lookup||/^log[A-Z]/.test(n.part)))return ElMessage.warning('区间和排查组件需连同目标接口运行，或在右侧切换为单次查找')
  if(picked.value.some(n=>n.disabled))return ElMessage.warning('选区含已禁用节点')
  const sources=c.orchestration.edges.filter(e=>ids.has(e.target)&&!ids.has(e.source))
  if(sources.length){
@@ -695,7 +712,7 @@ async function runSelection(){
  const real=picked.value.filter(n=>!n.part&&!n.mock_id)
  const mocks=picked.value.filter(n=>n.mock_id)
  const current=historyKey.value,environment=store.envId
- if(real.length||mocks.length)try{
+ if(real.length||mocks.length||picked.value.some(n=>/^log[A-Z]/.test(n.part||'')))try{
   await ElMessageBox.confirm('环境 '+store.envs.find(e=>e.id===store.envId)?.name+' · '+requestSummary(picked.value)+'。真实请求不可撤销。','局部运行确认')
  }catch{return}
  const inputs=await askInputs(picked.value)
@@ -818,6 +835,13 @@ function addInterfaceNode(iface: any, x?: number, y?: number) {
     markNormalInspection()
   }
 }
+const canEndHere=computed(()=>{
+ const g=activeCase.value?.orchestration,n=picked.value[0]
+ if(!g||!n||n.disabled||g.edges.some(e=>e.source===n.id))return false
+ const ids=new Set([n.id])
+ for(const _ of g.nodes)for(const e of g.edges)if(ids.has(e.target))ids.add(e.source)
+ return g.nodes.filter(k=>ids.has(k.id)&&k.part==='logOpen').length>g.nodes.filter(k=>ids.has(k.id)&&k.part==='logClose').length
+})
 function addPart(kind:string,target?:string,x?:number,y?:number){
  const template=store.workspace?.templates?.find(t=>t.id===kind&&!t.archived)
  if(template)kind=template.kind
@@ -826,12 +850,12 @@ function addPart(kind:string,target?:string,x?:number,y?:number){
  const wrap=canvasWrapRef.value
  const t=flow.nodes.find(n=>n.id===target)
  const id='part_'+Math.random().toString(36).slice(2,11)
- const px=Math.max(8,x??(t?t.x+(kind==='stop'?214:-214):(wrap?.scrollLeft||0)+36))
+ const px=Math.max(8,x??(t?t.x+(['stop','logClose'].includes(kind)?240:-214):(wrap?.scrollLeft||0)+36))
  let py=Math.max(8,y??(t?t.y+140:(wrap?.scrollTop||0)+28))
  while(flow.nodes.some(n=>Math.abs(n.x-px)<190&&Math.abs(n.y-py)<108))py+=124
  flow.nodes.push({id,alias:id,interface_id:'',part:kind,config:template?JSON.parse(JSON.stringify(template)):undefined,x:px,y:py})
  if(target){
-  const res=kind==='stop'?store.connectNodes(target,id):store.connectNodes(id,target)
+  const res=['stop','logClose'].includes(kind)?store.connectNodes(target,id):store.connectNodes(id,target)
   if(!res.ok)ElMessage.warning(res.reason)
  }
  selectNode(id,false,true)
@@ -1099,7 +1123,7 @@ function graphComponents(): { components: string[][]; mainIndex: number } {
   const c = activeCase.value
   if (!c) return { components: [], mainIndex: 0 }
   const nodes = (c.orchestration?.nodes || []).filter((n) => !n.disabled)
-  const ids = nodes.filter(n=>!n.part||n.config?.lookup).map((n) => n.id)
+  const ids = nodes.filter(n=>!n.part||n.config?.lookup||/^log[A-Z]/.test(n.part)).map((n) => n.id)
   const adj: Record<string, Set<string>> = {}
   ids.forEach((id) => {
     adj[id] = new Set()
@@ -1186,7 +1210,7 @@ async function executeRun(mode: 'single' | 'batch', opts: any, scope: 'all' | 'm
   try {
     const main=scope==='main'?new Set(graphComponents().components[0]):null
     const planned=activeCase.value?.orchestration.nodes.filter(n=>!n.disabled&&(!main||main.has(n.id)))||[]
-    if(planned.some(n=>n.mock_id||['users','orders','resources'].includes(n.config?.lookup?.source))){
+    if(planned.some(n=>/^log[A-Z]/.test(n.part||'')||n.mock_id||['users','orders','resources'].includes(n.config?.lookup?.source))){
       await ElMessageBox.confirm(requestSummary(planned)+'。模拟结果不计入真实通过。','运行范围确认',{confirmButtonText:'确认运行'})
     }
     const inputs=await askInputs(activeCase.value?.orchestration.nodes.filter(n=>!n.disabled)||[],mode==="single")
