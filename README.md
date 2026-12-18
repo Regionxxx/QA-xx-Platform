@@ -1,6 +1,10 @@
-# QA-xx-Platform
+# QA-xx-Platform · V4.0.0
 
-[产品开发日志](docs/08-product-development-log.md) · 从首版到 V3.4 的设计取舍、验证与待办
+[下载 V4.0.0](https://github.com/Regionxxx/QA-xx-Platform/releases/tag/v4.0.0) · [安装与回退](docs/v4/README.md) · [日志核验示例](docs/v3/v3.8/README.md)
+
+在同一张画布上编排接口、查找数据和收集日志。将开始节点连到业务接口，平台自动把结束节点接在区间末尾。批量运行后可按订单核对日志、留下证据、追踪缺陷。
+
+[产品开发日志](docs/08-product-development-log.md) · 从首版到 V4.0 的设计取舍、验证与待办
 
 [V3.4 操作与配置](docs/v3/v3.4/README.md) · 手工测试证据、草稿恢复、独立提单、组件模板与 Docker / K8s 日志试查
 
@@ -12,7 +16,7 @@
 
 [快速开始](docs/v3/v3.1/03-implementation-notes.md#从空库复现) · [V3 文档中心](docs/v3/README.md) · [V3.1 体验指南](docs/v3/v3.1/README.md) · [更新记录](CHANGELOG.md)
 
-[![Linux CI](https://github.com/Regionxxx/QA-xx-Platform/actions/workflows/ci.yml/badge.svg?branch=release%2Fv3.4)](https://github.com/Regionxxx/QA-xx-Platform/actions/workflows/ci.yml)
+[![Linux CI](https://github.com/Regionxxx/QA-xx-Platform/actions/workflows/ci.yml/badge.svg?branch=release%2Fv4.0)](https://github.com/Regionxxx/QA-xx-Platform/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/Python-3.8%2B%20%7C%203.11-blue)
 ![Vue](https://img.shields.io/badge/Vue-3.5%20%2B%20Element%20Plus-42b883)
 ![License](https://img.shields.io/badge/License-MIT-green)
