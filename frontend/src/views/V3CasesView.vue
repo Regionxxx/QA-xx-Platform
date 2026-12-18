@@ -80,7 +80,14 @@
 
         <div class="scope-line">
           <el-button @click="showFilters=!showFilters">{{showFilters?'收起筛选':'目录与筛选'}}</el-button>
-          <span>{{scopeLabel}} · {{filteredCases.length}} 条</span><el-button link @click="resetFilters">重置</el-button>
+          <div class="scope-summary">
+            <button v-if="moduleFilter" type="button" class="module-chip" :title="currentPath + ' · 清除模块筛选'" aria-label="清除已选模块" @click="clearModuleFilter">
+              <el-icon><Folder /></el-icon><span>{{ currentPath }}</span><b aria-hidden="true">×</b>
+            </button>
+            <span v-if="scopeLabel" class="scope-label" :title="scopeLabel">{{ scopeLabel }}</span>
+            <span class="scope-count" aria-live="polite">{{filteredCases.length}} 条</span>
+            <el-button v-if="hasActiveFilter || badOnly" link @click="resetFilters">重置</el-button>
+          </div>
             <div class="sort-tools">
             <el-select v-model="sortBy" class="filter-select sort-select" aria-label="排序方式">
               <el-option v-for="opt in SORT_OPTIONS" :key="opt.value" :label="opt.label" :value="opt.value" />
@@ -109,7 +116,7 @@
             </div>
             </div>
         </div>
-        <div class="case-browser">
+        <div class="case-browser" :class="{short: pagedCases.length <= 2}">
         <div v-if="showFilters" class="filter-shade" @click="showFilters=false"></div>
         <div v-show="showFilters" class="filter-card">
           <details v-if="folders.length" class="business-legacy">
@@ -123,12 +130,14 @@
               <template #prefix><el-icon><Search /></el-icon></template>
             </el-input>
             <CaseModuleTree :key="store.projectId||0" v-model="moduleFilter" v-model:bad-only="badOnly" :cases="matchedCases" @open="openDetail"/>
-            <el-select v-model="statusFilter" class="filter-select status-select" clearable placeholder="全部状态">
-              <el-option v-for="opt in STATUS_OPTIONS" :key="opt.value" :label="opt.label" :value="opt.value" />
-            </el-select>
-            <el-select v-model="priorityFilter" class="filter-select priority-select" clearable placeholder="全部优先级">
-              <el-option v-for="p in PRIORITIES" :key="p" :label="p + ' 优先级'" :value="p" />
-            </el-select>
+            <div class="filter-selects">
+              <el-select v-model="statusFilter" class="filter-select status-select" clearable placeholder="全部状态">
+                <el-option v-for="opt in STATUS_OPTIONS" :key="opt.value" :label="opt.label" :value="opt.value" />
+              </el-select>
+              <el-select v-model="priorityFilter" class="filter-select priority-select" clearable placeholder="全部优先级">
+                <el-option v-for="p in PRIORITIES" :key="p" :label="p + ' 优先级'" :value="p" />
+              </el-select>
+            </div>
           </div>
           <div class="filter-right">
             <el-button v-if="hasActiveFilter||badOnly" link type="primary" @click="resetFilters">清除筛选</el-button>
@@ -137,21 +146,6 @@
         </div>
 
         <div class="case-results">
-        <div v-if="selectedModuleNode && store.cases.length" class="module-scope">
-          <span class="module-scope-icon"><el-icon><Folder /></el-icon></span>
-          <span class="module-scope-text">已选模块：<b>{{ selectedModuleNode.path }}</b></span>
-          <span class="module-scope-meta">{{ moduleScopeMeta(selectedModuleNode) }}</span>
-          <button
-            type="button"
-            class="module-scope-clear"
-            title="清除已选模块"
-            aria-label="清除已选模块"
-            @click="clearModuleFilter"
-          >
-            清除模块筛选
-          </button>
-        </div>
-
         <div v-if="!store.cases.length" class="state-card">
           <div class="state-icon"><el-icon :size="28"><Document /></el-icon></div>
           <h3 class="state-title">还没有测试用例</h3>
@@ -195,10 +189,10 @@
                   <h3 class="case-title">{{ c.title }}</h3>
                 </div>
                 <div class="case-meta-row">
-                  <span class="meta-item">
+                  <span v-if="!moduleFilter || (moduleFilter !== '_none' && c.module_id !== moduleFilter)" class="meta-item">
                     <el-icon><Folder /></el-icon>{{ modulePath(c.module_id) }}
                   </span>
-                  <span v-if="!isCompact" class="meta-item" :title="'最近更新：' + formatDateTime(c.updated_at)">
+                  <span v-if="!isCompact || moduleFilter" class="meta-item" :title="'最近更新：' + formatDateTime(c.updated_at)">
                     <el-icon><Clock /></el-icon>更新于 {{ formatShortDateTime(c.updated_at) }}
                   </span>
                   <span v-if="!isCompact && c.created_by" class="meta-item">
@@ -208,7 +202,7 @@
                     <span v-for="tag in c.tags" :key="tag" class="v3-tag">{{ tag }}</span>
                   </span>
                 </div>
-                <p v-if="!isCompact && c.description" class="case-desc">{{ c.description }}</p>
+                <p v-if="(!isCompact || pagedCases.length === 1) && c.description" class="case-desc">{{ c.description }}</p>
               </div>
 
               <div class="case-status-col"><small class="column-label">{{c.conclusion_source||"当前"}}结论 {{c.conclusion_time?formatShortDateTime(c.conclusion_time):""}}</small>
@@ -437,7 +431,13 @@ narrow.addEventListener('change',layoutChange)
 onBeforeUnmount(()=>narrow.removeEventListener('change',layoutChange))
 const store = useV3WorkspaceStore()
 const folders = computed(()=>store.workspace?.folders||[])
-const scopeLabel = computed(()=>[badOnly.value?'仅异常':moduleFilter.value==='_none'?'未分配模块':'全部用例',keyword.value,selectedModuleNode.value?.path,(statusFilter.value?({not_started:'未开始',orchestrating:'编排中',failed:'失败',needs_retest:'需复测',auto_passed:'自动化通过',manual_passed:'人工通过',blocked:'阻塞'} as Record<string,string>)[statusFilter.value]:''),priorityFilter.value].filter(Boolean).join(' · '))
+const currentPath = computed(() => moduleFilter.value === '_none' ? '未分配模块' : selectedModuleNode.value?.path || '全部模块')
+const scopeLabel = computed(() => [
+  badOnly.value && '仅异常',
+  keyword.value.trim(),
+  STATUS_OPTIONS.find(s => s.value === statusFilter.value)?.label,
+  priorityFilter.value,
+].filter(Boolean).join(' · ') || (moduleFilter.value ? '' : '全部用例'))
 
 const PRIORITIES = ['P0', 'P1', 'P2'] as const
 type PriorityValue = (typeof PRIORITIES)[number]
@@ -645,11 +645,6 @@ const selectedModuleNode = computed<ModuleTreeNode | null>(() => {
   return findModuleNode(moduleTreeData.value, moduleFilter.value)
 })
 
-function moduleScopeMeta(node: ModuleTreeNode): string {
-  const scope = node.children.length ? '含子模块共 ' : '本模块共 '
-  return scope + filteredCases.value.length + ' 条用例'
-}
-
 function clearModuleFilter() {
   moduleFilter.value = ''
 }
@@ -814,6 +809,8 @@ watch(
       }else if(oldPid===undefined){
         const saved=sessionStorage.getItem('qa:case-filter:'+pid)
         if(saved){
+         // 只在返回列表时恢复一次，避免清空条件后刷新又回到旧筛选。
+         sessionStorage.removeItem('qa:case-filter:'+pid)
          const s=JSON.parse(saved)
          keyword.value=s.keyword;moduleFilter.value=s.module;statusFilter.value=s.status;priorityFilter.value=s.priority;badOnly.value=s.bad
          if(s.sort)sortBy.value=s.sort
@@ -1394,56 +1391,18 @@ async function handleDelete(c: V3Case) {
   outline-offset: 1px;
 }
 
-/* 已选模块提示：与 tc-id / 主色浅底保持一致，不改变筛选卡布局 */
-.module-scope {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  flex-wrap: wrap;
-  margin: -4px 2px 10px;
-  padding: 0 2px;
-  font-size: 12px;
-  line-height: 1.6;
-  color: var(--qa-muted);
+.scope-summary,.module-chip { display:flex; align-items:center; min-width:0; gap:8px }
+.scope-summary { flex:1; }
+.scope-count { white-space:nowrap }
+.module-chip {
+  max-width:100%; min-width:0; padding:5px 9px; border:1px solid var(--el-color-primary-light-7);
+  border-radius:7px; background:var(--el-color-primary-light-9); color:var(--el-color-primary);
+  font:inherit; cursor:pointer;
 }
-
-.module-scope-icon {
-  display: inline-flex;
-  align-items: center;
-  font-size: 14px;
-  color: var(--el-color-primary);
-}
-
-.module-scope-text b {
-  color: var(--qa-text);
-  font-weight: 650;
-}
-
-.module-scope-meta {
-  font-size: 11.5px;
-  color: var(--qa-muted);
-}
-
-.module-scope-clear {
-  padding: 0;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--el-color-primary);
-  font-family: inherit;
-  font-size: 11.5px;
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.module-scope-clear:hover {
-  text-decoration: underline;
-}
-
-.module-scope-clear:focus-visible {
-  outline: 2px solid var(--el-color-primary);
-  outline-offset: 2px;
-}
+.module-chip span,.scope-label { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.module-chip b { font-size:15px; line-height:1 }
+.module-chip:hover { border-color:var(--el-color-primary) }
+.filter-selects { display:grid; gap:12px }
 
 /* 模块树下拉（teleport 到 body）：只限制高度/宽度，配色由 Element Plus 深色变量与下方节点样式负责 */
 :global(.module-tree-popper) {
@@ -2119,11 +2078,6 @@ html.dark .density-option:focus-visible {
   outline-color: #a5b4fc;
 }
 
-html.dark .module-scope-icon,
-html.dark .module-scope-clear {
-  color: #a5b4fc;
-}
-
 html.dark .pager-card :deep(.el-pagination.is-background .el-pager li:not(.is-active):hover),
 html.dark .pager-card :deep(.el-pagination.is-background .btn-prev:not(:disabled):hover),
 html.dark .pager-card :deep(.el-pagination.is-background .btn-next:not(:disabled):hover) {
@@ -2269,10 +2223,10 @@ html.dark .pager-card :deep(.el-pagination.is-background .btn-next:not(:disabled
 
 /* Only the cards scroll. The footer follows a short list and remains visible for a long one. */
 .v3-cases-page{height:100%;min-height:0;padding:0;display:flex;flex-direction:column;overflow:hidden}
-.page-head,.stat-strip,.scope-line,.case-results .pager-card,.module-scope{flex:none}
+.page-head,.stat-strip,.scope-line,.case-results .pager-card{flex:none}
 .v3-cases-page .case-browser{flex:0 1 auto;min-height:0;align-items:stretch}
 .case-browser .case-results{align-self:stretch;min-height:0;overflow:hidden}
-.case-results .case-list{flex:0 1 auto;min-height:0;padding:0 4px 0 0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;outline-offset:-2px}
+.case-results .case-list{flex:1 1 auto;min-height:0;padding:0 4px 0 0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;outline-offset:-2px}
 .case-list .case-card{flex:none}
 .case-results .case-list+.pager-card{margin-top:14px}
 .case-browser .filter-card{min-height:0;max-height:100%;position:relative;top:auto;overflow:auto;overscroll-behavior:contain;align-self:stretch}
@@ -2281,6 +2235,21 @@ html.dark .pager-card :deep(.el-pagination.is-background .btn-next:not(:disabled
 .filter-card :deep(.business){flex:1 1 auto;min-height:94px;display:flex;flex-direction:column}
 .filter-card :deep(.business .tree-scroll){min-height:60px;overflow:auto;overscroll-behavior:contain;max-height:none}
 .filter-card :deep(.branch.root),.filter-card :deep(.owner){flex:none}
+.case-results > .state-card {flex:1}
+@media(min-width:1181px){
+ /* The results set the row height. Long trees scroll without stretching short result sets. */
+ .case-browser .filter-card {contain:size;contain-intrinsic-block-size:260px;flex-basis:276px}
+ .case-browser .filter-selects {grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+ .case-browser .filter-right {display:none}
+ .case-browser.short .filter-card > strong {display:none}
+ .case-browser .filter-card :deep(.tree-scroll){flex:1}
+ .case-browser .filter-card :deep(.owner){padding:5px 8px;margin:4px 0 0}
+ .case-browser.short .case-card {flex:1 0 auto}
+}
+@media(max-width:760px){
+ .scope-line .scope-summary {flex-basis:55%}
+ .scope-line .sort-tools {width:100%;justify-content:space-between}
+}
 .state-card,.skeleton-panel{overflow:auto;overscroll-behavior:contain}
 .stats-toggle{display:none}
 @media(max-height:900px),(max-width:1180px){
