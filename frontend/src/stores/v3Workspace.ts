@@ -38,6 +38,57 @@ export interface V3Interface {
   [key: string]: any
 }
 
+type Flow=V3Case['orchestration']
+export function pairedIds(flow:Flow,selected:string[],whole=false){
+ const ids=new Set(selected)
+ for(const n of flow.nodes){
+  if(!n.pairId||!ids.has(n.id))continue
+  const key=n.pairId
+  flow.nodes.filter(k=>k.pairId===key).forEach(k=>ids.add(k.id))
+  if(whole){
+   const seen=new Set([key])
+   for(const id of seen){
+    if(flow.nodes.find(k=>k.id===id)?.part==='logClose')continue
+    for(const e of flow.edges)if(e.source===id)seen.add(e.target)
+   }
+   seen.forEach(k=>ids.add(k))
+  }
+ }
+ return [...ids]
+}
+export function validPairs(flow:Flow){
+ const nodes=new Map(flow.nodes.filter(n=>!n.part||n.config?.lookup||/^log[A-Z]/.test(n.part)).map(n=>[n.id,n]))
+ if(!flow.nodes.some(n=>n.part==='logOpen'||n.part==='logClose'))return true
+ const incoming=new Map([...nodes.keys()].map(id=>[id,0]))
+ const children=new Map([...nodes.keys()].map(id=>[id,[] as string[]]))
+ for(const e of flow.edges)if(nodes.has(e.source)&&nodes.has(e.target)){
+  children.get(e.source)!.push(e.target)
+  incoming.set(e.target,incoming.get(e.target)!+1)
+ }
+ const ready=[...nodes.keys()].filter(id=>!incoming.get(id))
+ const region=new Map<string,string>(),closed=new Set<string>()
+ for(const id of ready){
+  const n=nodes.get(id)!
+  let key=region.get(id)||''
+  if(n.part==='logOpen'){
+   if(key||n.pairId!==id)return false
+   key=id
+  }else if(n.part==='logClose'){
+   if(!key||n.pairId!==key||closed.has(key))return false
+   closed.add(key)
+   key=''
+  }
+  if(key&&!children.get(id)!.length)return false
+  for(const next of children.get(id)!){
+   if(region.has(next)&&region.get(next)!==key)return false
+   region.set(next,key)
+   incoming.set(next,incoming.get(next)!-1)
+   if(!incoming.get(next))ready.push(next)
+  }
+ }
+ return ready.length===nodes.size
+}
+
 export interface V3Folder { id: string; name: string; parent_id: string | null }
 export interface V3Mock {
   id: string; name: string; interface_id: string; status: number; headers: Record<string,string>
@@ -47,11 +98,13 @@ function remapLookup(config:any,aliases:Map<string,string>){
  if(!config)return
  const next=cloneDeep(config),cfg=next.lookup
  function remap(s:string){const [alias,...tail]=(s||'').split('.');return [aliases.get(alias)||alias,...tail].join('.')}
+ if(next.logRef)next.logRef=remap(next.logRef)
  if(cfg?.path)cfg.path=remap(cfg.path)
  for(const rule of cfg?.rules||[])if(rule.via==='node')rule.key=remap(rule.key)
  return next
 }
 export interface V3Node {
+  pairId?: string
   part?: string
   config?:Record<string,any>
   components?: string[]
@@ -679,7 +732,7 @@ export const useV3WorkspaceStore = defineStore('v3Workspace', {
     removeNodes(ids: string[]) {
       const c = this.activeCase
       if (!c) return
-      const set = new Set(ids)
+      const set = new Set(pairedIds(c.orchestration,ids))
       c.orchestration.nodes = (c.orchestration.nodes || []).filter((n) => !set.has(n.id))
       c.orchestration.edges = (c.orchestration.edges || []).filter((e) => !set.has(e.source) && !set.has(e.target))
       this.selectedNodeIds = this.selectedNodeIds.filter((id) => !set.has(id))
@@ -706,7 +759,20 @@ export const useV3WorkspaceStore = defineStore('v3Workspace', {
       const check = isDagEdgeValid(c.orchestration.nodes || [], c.orchestration.edges || [], source, target)
       if (!check.ok) return check
       const edge: V3Edge = { id: uid('e'), source, target }
-      c.orchestration.edges.push(edge)
+      const g=c.orchestration
+      let edges=[...g.edges,edge]
+      if(!validPairs({...g,edges})){
+        // Insert an existing branch before the bound end in a single graph edit.
+        const boundary=g.edges.find(e=>e.source===source&&this.findNode(e.target)?.part==='logClose')
+        if(!boundary||targetNode?.pairId)return {ok:false,reason:'不能断开采集配对。请从结束前的节点拖向要插入的分支'}
+        const branch=new Set([target])
+        for(const id of branch)for(const e of g.edges)if(e.source===id)branch.add(e.target)
+        const tails=[...branch].filter(id=>!g.edges.some(e=>e.source===id))
+        edges=edges.filter(e=>e.id!==boundary.id)
+        for(const tail of tails)edges.push({id:uid('e'),source:tail,target:boundary.target})
+        if(!validPairs({...g,edges}))return {ok:false,reason:'连线会破坏日志采集范围，已保留原连接'}
+      }
+      g.edges=edges
       this.selectedEdgeId = edge.id
       this.selectedNodeIds = []
       c.updated_at = nowIso()
@@ -723,7 +789,7 @@ export const useV3WorkspaceStore = defineStore('v3Workspace', {
     copySelected(): number {
       const c = this.activeCase
       if (!c) return 0
-      const ids = new Set(this.selectedNodeIds)
+      const ids = new Set(pairedIds(c.orchestration,this.selectedNodeIds,true))
       if (!ids.size) return 0
       const nodes = (c.orchestration.nodes || []).filter((n) => ids.has(n.id)).map((n) => cloneDeep(n))
       const edges = (c.orchestration.edges || []).filter((e) => ids.has(e.source) && ids.has(e.target)).map((e) => cloneDeep(e))
@@ -762,6 +828,7 @@ export const useV3WorkspaceStore = defineStore('v3Workspace', {
           config: remapLookup(n.config,aliasMap),
         }
       })
+      for(const n of newNodes)if(n.pairId)n.pairId=idMap.get(n.pairId)
       const newEdges: V3Edge[] = clip.edges
         .filter((e) => idMap.has(e.source) && idMap.has(e.target))
         .map((e) => ({ id: uid('e'), source: idMap.get(e.source) as string, target: idMap.get(e.target) as string }))

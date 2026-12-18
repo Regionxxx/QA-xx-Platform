@@ -11,6 +11,64 @@ def check(value: Any, message: str) -> None:
         raise HTTPException(400, message)
 
 
+def bind_journals(case, previous=None):
+    """Persist one pair per closed region, including disabled boundaries."""
+    flow = case.get("orchestration") or {}
+    all_nodes = flow.get("nodes", [])
+    boundaries = ("logOpen","logClose")
+    ends = [n for n in all_nodes if n.get("part") in boundaries]
+    old = {}
+    if previous:
+        for n in (previous.get("orchestration") or {}).get("nodes", []):
+            if n.get("part") in boundaries and n.get("pairId"):
+                old.setdefault(n["pairId"],set()).add(n["id"])
+        kept = {n["id"] for n in ends}
+        for group in old.values():
+            check(not (group & kept) or group <= kept, "请同时删除日志起止节点")
+    if not ends:
+        return
+    nodes = {n["id"]:n for n in all_nodes if not n.get("part") or n["part"] in (*boundaries,"logRead")
+             or (n.get("config") or {}).get("lookup")}
+    check(len(all_nodes)==len({n["id"] for n in all_nodes}), "节点编号重复")
+    children = {i:set() for i in nodes}
+    parents = {i:set() for i in nodes}
+    for e in flow.get("edges",[]):
+        a,b=e["source"],e["target"]
+        if a in nodes and b in nodes:
+            children[a].add(b)
+            parents[b].add(a)
+    incoming={k:v.copy() for k,v in parents.items()}
+    ready=[i for i in nodes if not parents[i]]
+    pending={}
+    pairs={}
+    while ready:
+        i=ready.pop()
+        current=nodes[i]
+        regions={pending[p] for p in incoming[i]}
+        check(len(regions)<=1,"日志采集区间不能交叉或绕过开始节点")
+        start=next(iter(regions),None)
+        if current.get("part")=="logOpen":
+            check(start is None,"日志采集不能嵌套")
+            start=i
+        elif current.get("part")=="logClose":
+            check(start is not None and start not in pairs,"结束日志采集必须唯一配对")
+            first=nodes[start]
+            check(bool(first.get("disabled"))==bool(current.get("disabled")),"日志起止节点必须同时启禁用")
+            check(first.get("pairId",start)==current.get("pairId",start)==start,"日志起止绑定不一致")
+            check(start not in old or old[start]=={start,i},"不能调换已有日志配对")
+            pairs[start]=i
+            start=None
+        check(children[i] or start is None,"日志采集缺少对应的结束节点")
+        pending[i]=start
+        for child in children[i]:
+            parents[child].discard(i)
+            if not parents[child]:
+                ready.append(child)
+    check(len(pending)==len(nodes) and len(pairs)*2==len(ends),"日志区间存在环或未配对")
+    for start,stop in pairs.items():
+        nodes[start]["pairId"]=nodes[stop]["pairId"]=start
+
+
 def validate_assets(payload):
     folders = payload.get("folders", [])
     mocks = payload.get("mocks", [])
@@ -46,6 +104,7 @@ def validate_assets(payload):
         check(len(json.dumps(m, ensure_ascii=False)) <= 32000, "Mock 场景过大")
         scenes[key] = m
     for case in payload["cases"]:
+        bind_journals(case)
         folder = case.get("folder_id")
         check(folder is None or (isinstance(folder, str) and folder in parents), "用例关联目录不存在")
         for node in case.get("orchestration", {}).get("nodes", []):
