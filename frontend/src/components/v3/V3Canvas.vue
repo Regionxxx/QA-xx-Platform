@@ -256,6 +256,9 @@ function onNodeClick(event: MouseEvent, node: V3Node) {
 function onNodePointerDown(event: PointerEvent, node: V3Node) {
   if (props.readonly || event.button !== 0) return
   const additive = event.shiftKey || event.metaKey || event.ctrlKey
+  // Opening the inspector can move the canvas before pointerup. Keep this click on the node.
+  const target=event.currentTarget as HTMLElement
+  if(event.isTrusted)target.setPointerCapture(event.pointerId)
   pendingClick=props.selectedNodeIds.includes(node.id)&&!additive?node.id:null
   if (!props.selectedNodeIds.includes(node.id) || additive) {
     emit('select-node', { id: node.id, additive })
