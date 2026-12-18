@@ -110,7 +110,7 @@
       </div>
 
       <div v-if="!store.sidebarCollapsed" class="sidebar-footer">
-        <span class="ver-pill">v3.5 · Automation Workbench</span>
+        <span class="ver-pill">v3.6 · Automation Workbench</span>
       </div>
     </el-aside>
 
@@ -550,7 +550,7 @@ function handleLogout() {
   height: calc(100vh - 62px);
 }
 .nav-shade { display: none; }
-@media (max-width: 1250px) {
+@media (max-width: 1360px) {
   .catalog-trigger-text, .catalog-kbd, .user-name { display: none; }
 }
 @media (max-width: 1000px) {

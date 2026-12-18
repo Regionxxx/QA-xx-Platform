@@ -65,6 +65,9 @@ export function collectCaseDataFields(caseObj: V3Case | null | undefined, interf
   for (const node of caseObj.orchestration?.nodes || []) {
     if (node.disabled) continue
     const iface = interfacesById[node.interface_id]
+    for(const rule of node.config?.lookup?.rules||[]){
+      if(rule.via==='row'&&rule.key)fields.add(rule.key.split('.')[0])
+    }
     collectDataFieldsFromConfig(effectiveNodeConfig(node, iface)).forEach((f) => fields.add(f))
   }
   return Array.from(fields).sort()
@@ -184,12 +187,19 @@ export function validateRows(caseObj: V3Case | null | undefined, ifaces: Record<
   const invalidRowIds: string[] = []
   const missingByRow: Record<string, string[]> = {}
   if (!caseObj) return { invalidRowIds, missingByRow, fields }
+  const optional=new Set<string>()
+  const required=new Set<string>()
+  for(const node of caseObj.orchestration?.nodes||[]){
+    if(node.disabled)continue
+    collectDataFieldsFromConfig(effectiveNodeConfig(node,ifaces[node.interface_id])).forEach(f=>required.add(f))
+    for(const rule of node.config?.lookup?.rules||[])if(rule.via==='row'&&rule.key)(rule.optional?optional:required).add(rule.key.split('.')[0])
+  }
   const ds = caseObj.dataset || {}
   if ((ds.mode || 'static') === 'dynamic') return { invalidRowIds, missingByRow, fields }
   for (const row of ds.rows || []) {
     if (!row.enabled) continue
     const values = row.values || {}
-    const missing = fields.filter((f) => values[f] === undefined || values[f] === null || String(values[f]).trim() === '')
+    const missing = fields.filter(f=>!optional.has(f)||required.has(f)).filter((f) => values[f] === undefined || values[f] === null || String(values[f]).trim() === '')
     if (missing.length) {
       invalidRowIds.push(row.id)
       missingByRow[row.id] = missing

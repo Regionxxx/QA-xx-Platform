@@ -2203,7 +2203,7 @@ onBeforeUnmount(() => {
 <style scoped>
 /* ============================== Page shell ============================== */
 .ai-mcp-page {
-  max-width: 1420px;
+  max-width: 1800px;
   margin: 0 auto;
   padding-bottom: 36px;
   color: var(--qa-text);

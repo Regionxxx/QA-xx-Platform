@@ -223,7 +223,7 @@
       </aside>
 
       <!-- Center: canvas + data panel -->
-      <main class="wb-center">
+      <main class="wb-center" tabindex="-1" ref="center" @pointerdown.capture="focusCanvas">
         <div class="cv-toolbar">
           <div class="cv-case-line">
             <span class="cv-title">{{ activeCase?.title || '未选择用例' }}</span>
@@ -236,6 +236,8 @@
             </template>
           </div>
           <div class="cv-tools">
+            <el-button size="small" :disabled="!canEdit||!historyState?.past.length" @click="restore(false)">撤销</el-button>
+            <el-button size="small" :disabled="!canEdit||!historyState?.future.length" @click="restore(true)">重做</el-button>
             <el-button size="small" :disabled="!canEdit || (!store.selectedNodeIds.length && !store.selectedEdgeId)" @click="copySelected">
               <el-icon><CopyDocument /></el-icon>复制
             </el-button>
@@ -245,10 +247,19 @@
             </el-button>
             <span class="cv-divider"></span>
             <el-button size="small" text @click="resetView">回到起点</el-button>
-            <span class="cv-hint">Shift+滚轮平移 · 拖右侧圆点连线 · Shift 多选 · 右键菜单</span>
+            <span class="cv-hint">拖动框选 · 空格平移</span>
           </div>
         </div>
 
+        <div v-if="picked.length" class="batchbar">
+         <strong>已选 {{picked.length}} · 接口 {{picked.filter(n=>!n.part).length}} / 组件 {{picked.filter(n=>n.part).length}}</strong>
+         <el-button size="small" type="primary" :disabled="!canEdit" @click="runSelection">运行选中</el-button>
+         <el-button size="small" :disabled="!canEdit" @click="togglePicked(false)">启用</el-button>
+         <el-button size="small" :disabled="!canEdit" @click="togglePicked(true)">禁用</el-button>
+         <el-button size="small" v-if="picked.length>1" :disabled="!canEdit" @click="arrange(false)">左对齐</el-button>
+         <el-button size="small" v-if="picked.length>1" :disabled="!canEdit" @click="arrange(true)">等距排列</el-button>
+         <el-button size="small" link @click="selectBox([])">取消选择</el-button>
+        </div>
         <div v-if="!activeCase" class="wb-no-case">
           <el-icon :size="34"><Connection /></el-icon>
           <h3>打开一个用例编排，开始搭建因果流程图</h3>
@@ -260,7 +271,7 @@
         </div>
         <template v-else>
           <div ref="canvasWrapRef" class="canvas-wrap" @dragover.prevent @drop.prevent="onCanvasDrop" @wheel="onCanvasWheel">
-            <V3Canvas
+            <V3Canvas @box="selectBox"
               @parts="(id:string)=>{libTab='parts';store.selectedNodeIds=[id];store.setInspectorOpen(false)}"
               :nodes="activeCase.orchestration?.nodes || []"
               :edges="activeCase.orchestration?.edges || []"
@@ -304,7 +315,7 @@
         </template>
       </main>
 
-      <PartEditor v-if="store.inspectorOpen&&store.activeNode?.part" :key="store.activeNode.id" :node="store.activeNode" @close="onCloseInspector"/>
+      <PartEditor @pick="rememberPick" v-if="store.inspectorOpen&&store.activeNode?.part" :key="store.activeNode.id" :node="store.activeNode" @close="onCloseInspector"/>
       <V3Inspector
         v-if="store.inspectorOpen && store.activeNode && !store.activeNode.part"
         @close="onCloseInspector"
@@ -395,7 +406,7 @@ const store = useV3WorkspaceStore()
 const route = useRoute()
 const router = useRouter()
 
-const canEdit = computed(() => app.canWriteAsset)
+const canEdit = computed(() => app.canWriteAsset&&!store.running)
 const activeCase = computed(() => store.activeCase)
 const envModel = computed({
   get: () => store.envId,
@@ -571,11 +582,151 @@ onBeforeUnmount(() => {
   if (store.dirty) void store.saveNow().catch(() => {})
 })
 
+import {api} from '@/api/client'
+const center=ref<HTMLElement>()
+const picked=computed(()=>activeCase.value?.orchestration.nodes.filter(n=>store.selectedNodeIds.includes(n.id))||[])
+function focusCanvas(e:PointerEvent){
+ if(!(e.target as Element).closest('input,textarea,select,[contenteditable]'))center.value?.focus({preventScroll:true})
+}
+function selectBox(ids:string[]){
+ store.selectedNodeIds=ids
+ store.selectedEdgeId=null
+ store.setInspectorOpen(false)
+ center.value?.focus({preventScroll:true})
+}
+function arrange(horizontal:boolean){
+ const nodes=[...picked.value].sort((a,b)=>horizontal?a.x-b.x:a.y-b.y)
+ const x=Math.min(...nodes.map(n=>n.x)),y=Math.min(...nodes.map(n=>n.y))
+ store.moveNodes(nodes.map((n,i)=>({id:n.id,x:x+(horizontal?216*i:0),y:y+(horizontal?0:i*132)})),true)
+}
+type HistoryState={past:string[],future:string[],present:string,lastField?:EventTarget|null,stamp?:number}
+const histories=reactive(new Map<string,HistoryState>())
+const historyKey=computed(()=>store.projectId+'/'+store.activeCaseId)
+const historyState=computed(()=>histories.get(historyKey.value))
+let moving=false
+function recordGraph(){
+ if(!activeCase.value||moving)return
+ const current=JSON.stringify(activeCase.value.orchestration)
+ const h=historyState.value
+ if(!h){histories.set(historyKey.value,{present:current,past:[],future:[]});return}
+ if(h.present===current)return
+ const input=document.activeElement?.matches('input,textarea')?document.activeElement:null
+ if(!input||input!==h.lastField||Date.now()-(h.stamp||0)>900)h.past.push(h.present)
+ if(h.past.length>50)h.past.shift()
+ h.future=[];h.present=current;h.lastField=input;h.stamp=Date.now()
+}
+watch(()=>[historyKey.value,activeCase.value?.orchestration],recordGraph,{deep:true,immediate:true})
+watch(()=>store.projectId,()=>{histories.clear();recordGraph()})
+function restore(redo:boolean){
+ const h=historyState.value,c=activeCase.value
+ if(!h||!c||!canEdit.value)return
+ const target=(redo?h.future:h.past).pop()
+ if(!target)return
+ const dest=redo?h.past:h.future
+ dest.push(h.present)
+ h.present=target;h.lastField=null
+ selectBox([])
+ c.orchestration=JSON.parse(target);store.touch()
+}
+async function togglePicked(disabled:boolean){
+ const flow=activeCase.value?.orchestration
+ if(!flow||!canEdit.value)return
+ const ids=new Set(store.selectedNodeIds)
+ const next=flow.nodes.map(n=>ids.has(n.id)?{...n,disabled}:n)
+ const issue=capturePlan({...flow,nodes:next}).error
+ if(issue&&!plan.value.error){
+  const pairs=new Set<string>()
+  const complete=capturePlan({...flow,nodes:flow.nodes.map(n=>({...n,disabled:false}))})
+  ids.forEach(id=>complete.groups.get(id)?.forEach(i=>{
+   const n=flow.nodes.find(n=>n.id===i)
+   if(n?.part==='start'||n?.part==='stop')pairs.add(i)
+  }))
+  if(!pairs.size)return ElMessage.warning(issue)
+  try{await ElMessageBox.confirm(issue+'，补选起止边界后请再次确认操作。','采集范围',{confirmButtonText:'补选边界'})}catch{return}
+  selectBox([...new Set([...ids,...pairs])]);return
+ }
+ if(disabled){
+  const affected=new Set(ids)
+  for(let i=0;i<flow.nodes.length;i++)for(const e of flow.edges)if(affected.has(e.source))affected.add(e.target)
+  const names=flow.nodes.filter(n=>!ids.has(n.id)&&affected.has(n.id)).map(n=>n.alias)
+  if(names.length)try{await ElMessageBox.confirm('下游可能跳过：'+names.join('、'),'禁用影响')}catch{return}
+ }
+ for(const n of flow.nodes)if(ids.has(n.id))n.disabled=disabled
+ store.touch()
+}
+const choices=new Map<string,{cfg:string,values:Record<string,string>}>()
+function rememberPick(id:string,values?:Record<string,string>){
+ if(!values)choices.delete(id)
+ else choices.set(id,{cfg:JSON.stringify(store.findNode(id)?.config?.lookup),values})
+}
+watch(()=>[historyKey.value,store.envId,store.selectedRowId],()=>choices.clear())
+async function askInputs(nodes:any[],single=true){
+ const inputs:Record<string,Record<string,string>>={}
+ for(const n of nodes){
+  const choice=choices.get(n.id)
+  if(single&&choice?.cfg===JSON.stringify(n.config?.lookup)&&choice){inputs[n.id]=choice.values;choices.delete(n.id);continue}
+  for(const r of n.config?.lookup?.rules||[]){
+  if(r.via!=='input'||inputs[n.id]?.[r.key]!==undefined)continue
+  try{
+   const {value}=await ElMessageBox.prompt(n.alias+' · '+r.key+(r.optional?'（可选）':''),'本次运行输入 · 不保存到模板',{inputValidator:v=>r.optional||!!v?.trim()||'请填写条件值'})
+   inputs[n.id]??={};inputs[n.id][r.key]=value||''
+  }catch{return null}
+ }
+ }
+ return inputs
+}
+async function runSelection(){
+ const c=activeCase.value
+ if(!c||!canEdit.value||!store.projectId||!store.envId)return
+ const ids=new Set(store.selectedNodeIds)
+ if(!picked.value.some(n=>!n.part||n.config?.lookup))return ElMessage.warning('区间和排查组件需连同目标接口运行，或在右侧切换为单次查找')
+ if(picked.value.some(n=>n.disabled))return ElMessage.warning('选区含已禁用节点')
+ const sources=c.orchestration.edges.filter(e=>ids.has(e.target)&&!ids.has(e.source))
+ if(sources.length){
+  try{await ElMessageBox.confirm('选区依赖上游节点，补选后请再次核对运行范围。','缺少上游',{confirmButtonText:'补选全部上游'})}catch{return}
+  for(let i=0;i<c.orchestration.nodes.length;i++)for(const e of c.orchestration.edges)if(ids.has(e.target))ids.add(e.source)
+  selectBox([...ids]);return
+ }
+ const real=picked.value.filter(n=>!n.part&&!n.mock_id)
+ const mocks=picked.value.filter(n=>n.mock_id)
+ const names=picked.value.map(n=>n.config?.name||n.alias)
+ const current=historyKey.value,environment=store.envId
+ if(real.length)try{
+  await ElMessageBox.confirm('环境 '+store.envs.find(e=>e.id===store.envId)?.name+' · 真实请求 '+real.length+' · Mock '+mocks.length+'。按依赖执行：'+names.join('、')+'。实际请求不可撤销。','局部运行确认')
+ }catch{return}
+ const inputs=await askInputs(picked.value)
+ if(!inputs||current!==historyKey.value||environment!==store.envId)return
+ store.running=true
+ let message=''
+ try{
+  await store.saveNow()
+  if(current!==historyKey.value||environment!==store.envId||store.dirty)return ElMessage.warning('编排或环境发生变化，请重新确认选区')
+  const res=await api.runV3Case(store.projectId,c.id,{selection:[...ids],env_id:store.envId,mode:'single',row_id:store.selectedRow?.id,inputs,write_back:false,capture_logs:store.logCaptureEnabled})
+  message=res.data.rows.flat().map((n:any)=>n.alias+' · '+({passed:'通过',failed:'失败',skipped:'跳过'} as Record<string,string>)[n.status]+' '+(n.reason||JSON.stringify(n.extracted_vars))).join('\n')
+ }finally{store.running=false}
+ if(message)await ElMessageBox.alert(message,'局部运行 · 不计入用例结论',{customClass:'partial-message'}).catch(()=>{})
+}
 function onKeydown(e: KeyboardEvent) {
   const target = e.target as HTMLElement | null
   if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) return
   if (target?.closest?.('.el-dialog, .el-overlay, .el-message-box')) return
+  if(!canEdit.value||e.isComposing||document.querySelector('.el-overlay[style*="z-index"]:not([style*="display: none"])')||!center.value?.contains(target))return
   const mod = e.ctrlKey || e.metaKey
+  const key=e.key.toLowerCase()
+  if(mod&&['a','d','z','y'].includes(key)){
+    e.preventDefault()
+    if(key==='a')selectBox(activeCase.value?.orchestration.nodes.map(n=>n.id)||[])
+    else if(key==='d'){if(picked.value.length){copySelected();void pasteClipboard()}}
+    else restore(key==='y'||e.shiftKey)
+    return
+  }
+  if(e.code==='Space'&&target===center.value)e.preventDefault()
+  if(e.key.startsWith('Arrow')&&picked.value.length){
+    e.preventDefault()
+    const d=e.shiftKey?10:1
+    store.moveNodes(picked.value.map(n=>({id:n.id,x:n.x+d*(key==='arrowright'?1:key==='arrowleft'?-1:0),y:n.y+d*(key==='arrowdown'?1:key==='arrowup'?-1:0)})),true)
+    return
+  }
   if (mod && e.key.toLowerCase() === 's') {
     e.preventDefault()
     if (canEdit.value) void store.saveNow().then(() => ElMessage.success('已保存')).catch(() => {})
@@ -595,7 +746,7 @@ function onKeydown(e: KeyboardEvent) {
       void deleteSelected()
     }
   } else if (e.key === 'Escape') {
-    if (store.inspectorOpen) store.setInspectorOpen(false)
+    selectBox([])
   }
 }
 
@@ -754,9 +905,10 @@ async function onDeleteEdge(edgeId: string) {
 }
 function onMoveNodes(moves: Array<{ id: string; x: number; y: number }>) {
   if (!canEdit.value) return
-  store.moveNodes(moves, false)
+  moving=true;store.moveNodes(moves, false)
 }
 function onMoveEnd() {
+  moving=false;recordGraph()
   if (canEdit.value) store.touch()
 }
 function onConnect(payload: { source: string; target: string }) {
@@ -837,6 +989,7 @@ async function deleteSelected() {
   }
   const ids = [...store.selectedNodeIds]
   store.removeNodes(ids)
+  ids.forEach(id=>choices.delete(id))
   store.setInspectorOpen(false)
 }
 
@@ -844,11 +997,15 @@ async function onNodeAction(payload: { action: string; nodeId: string }) {
   const { action, nodeId } = payload
   const node = store.findNode(nodeId)
   if (!node) return
+  if(action==='run-picked')return runSelection()
   if (action === 'toggle-disable') {
-    if (!canEdit.value) return
-    store.toggleNodeDisabled(nodeId)
-    ElMessage.success(node.disabled ? '节点已禁用：本次运行将跳过该节点及其下游分支' : '节点已启用')
+    if(!store.selectedNodeIds.includes(nodeId))selectBox([nodeId])
+    await togglePicked(!node.disabled)
     return
+  }
+  if(store.selectedNodeIds.includes(nodeId)&&picked.value.length>1){
+    if(action==='copy')return copySelected()
+    if(action==='delete')return deleteSelected()
   }
   if (action === 'copy') {
     selectNode(nodeId)
@@ -934,7 +1091,7 @@ function graphComponents(): { components: string[][]; mainIndex: number } {
   const c = activeCase.value
   if (!c) return { components: [], mainIndex: 0 }
   const nodes = (c.orchestration?.nodes || []).filter((n) => !n.disabled)
-  const ids = nodes.filter(n=>!n.part).map((n) => n.id)
+  const ids = nodes.filter(n=>!n.part||n.config?.lookup).map((n) => n.id)
   const adj: Record<string, Set<string>> = {}
   ids.forEach((id) => {
     adj[id] = new Set()
@@ -1019,10 +1176,12 @@ async function chooseScope(scope: 'all' | 'main') {
 
 async function executeRun(mode: 'single' | 'batch', opts: any, scope: 'all' | 'main') {
   try {
-    if(activeCase.value?.orchestration.nodes.some(n=>n.mock_id)){
-      await ElMessageBox.confirm('本次包含 Mock 节点，未绑定模拟的其他接口仍会真实执行。模拟结果不会计入真实通过。','混合运行确认',{confirmButtonText:'确认运行'})
+    if(activeCase.value?.orchestration.nodes.some(n=>n.mock_id||['users','orders','resources'].includes(n.config?.lookup?.source))){
+      await ElMessageBox.confirm('本次包含 Mock 或合成查询节点，未绑定模拟的其他接口仍会真实执行。模拟结果不会计入真实通过。','混合运行确认',{confirmButtonText:'确认运行'})
     }
-    const run = await store.runActiveCase(mode, {
+    const inputs=await askInputs(activeCase.value?.orchestration.nodes.filter(n=>!n.disabled)||[],mode==="single")
+    if(!inputs)return
+    const run = await store.runActiveCase(mode, {inputs,
       firstRowTrial: opts.firstRowTrial !== false,
       rowId: opts.rowId || undefined,
       scope,
@@ -1369,4 +1528,9 @@ html.dark .scope-group.main .scope-tag { color: #c7d2fe; background: rgba(79, 70
   .dp-size-hint { display: none; }
   .wb-save-chip { display: none; }
 }
+:global(.partial-message .el-message-box__message){white-space:pre-wrap;max-height:55vh;overflow:auto;overflow-wrap:anywhere}@media(max-width:1450px){.wb-top{height:auto;min-height:48px;flex-wrap:wrap;padding-block:5px}.wb-tabs-wrap{flex:1 1 180px;height:36px}.wb-actions{flex-wrap:wrap;flex-shrink:1}}
+.wb-center:focus{outline:none}.batchbar{display:flex;flex-wrap:wrap;align-items:center;padding:6px 12px;font-size:12px;gap:6px;background:var(--el-color-primary-light-9);color:var(--el-color-primary)}
+.cv-toolbar{height:auto;min-height:44px;flex-wrap:wrap;padding:6px 10px}.cv-tools{flex-wrap:wrap;flex-shrink:1}.cv-tools .el-button,.batchbar .el-button{margin:0}.cv-case-line{flex:1 1 125px}
+@media(max-width:1450px){.cv-hint{display:none}}
+@media(max-width:1200px){.wb-body:has(.side) .wb-left{display:none}}
 </style>

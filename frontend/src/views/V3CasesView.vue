@@ -80,30 +80,7 @@
         <div class="scope-line">
           <el-button @click="showFilters=!showFilters">{{showFilters?'收起筛选':'目录与筛选'}}</el-button>
           <span>{{scopeLabel}} · {{filteredCases.length}} 条</span><el-button link @click="resetFilters">重置</el-button>
-        </div>
-        <div class="case-browser">
-        <div v-if="showFilters" class="filter-shade" @click="showFilters=false"></div>
-        <div v-show="showFilters" class="filter-card">
-          <details v-if="folders.length" class="business-legacy">
-            <summary>旧目录与模块对应预览</summary>
-            <p>原目录保留。需要调整时请编辑用例的业务模块。</p>
-            <p v-for="c in store.cases.filter(i=>i.folder_id)" :key="c.id">{{c.id}} · {{folderPath(folders,c.folder_id)}} → {{modulePath(c.module_id)||'未分配'}}</p>
-          </details>
-          <strong>筛选条件</strong>
-          <div class="filter-left">
-            <el-input v-model="keyword" class="kw-input" clearable placeholder="搜索标题、编号、标签…">
-              <template #prefix><el-icon><Search /></el-icon></template>
-            </el-input>
-            <CaseModuleTree :key="store.projectId||0" v-model="moduleFilter" v-model:bad-only="badOnly" :cases="matchedCases" @open="openDetail"/>
-            <el-select v-model="statusFilter" class="filter-select status-select" clearable placeholder="全部状态">
-              <el-option v-for="opt in STATUS_OPTIONS" :key="opt.value" :label="opt.label" :value="opt.value" />
-            </el-select>
-            <el-select v-model="priorityFilter" class="filter-select priority-select" clearable placeholder="全部优先级">
-              <el-option v-for="p in PRIORITIES" :key="p" :label="p + ' 优先级'" :value="p" />
-            </el-select>
-          </div>
-          <div class="filter-right">
-            <span class="result-count">共 <b>{{ filteredCases.length }}</b> / {{ store.cases.length }} 条</span>
+            <div class="sort-tools">
             <el-select v-model="sortBy" class="filter-select sort-select" aria-label="排序方式">
               <el-option v-for="opt in SORT_OPTIONS" :key="opt.value" :label="opt.label" :value="opt.value" />
             </el-select>
@@ -129,6 +106,30 @@
                 紧凑
               </button>
             </div>
+            </div>
+        </div>
+        <div class="case-browser">
+        <div v-if="showFilters" class="filter-shade" @click="showFilters=false"></div>
+        <div v-show="showFilters" class="filter-card">
+          <details v-if="folders.length" class="business-legacy">
+            <summary>旧目录与模块对应预览</summary>
+            <p>原目录保留。需要调整时请编辑用例的业务模块。</p>
+            <p v-for="c in store.cases.filter(i=>i.folder_id)" :key="c.id">{{c.id}} · {{folderPath(folders,c.folder_id)}} → {{modulePath(c.module_id)||'未分配'}}</p>
+          </details>
+          <strong>筛选条件</strong>
+          <div class="filter-left">
+            <el-input v-model="keyword" class="kw-input" clearable placeholder="搜索标题、编号、标签…">
+              <template #prefix><el-icon><Search /></el-icon></template>
+            </el-input>
+            <CaseModuleTree :key="store.projectId||0" v-model="moduleFilter" v-model:bad-only="badOnly" :cases="matchedCases" @open="openDetail"/>
+            <el-select v-model="statusFilter" class="filter-select status-select" clearable placeholder="全部状态">
+              <el-option v-for="opt in STATUS_OPTIONS" :key="opt.value" :label="opt.label" :value="opt.value" />
+            </el-select>
+            <el-select v-model="priorityFilter" class="filter-select priority-select" clearable placeholder="全部优先级">
+              <el-option v-for="p in PRIORITIES" :key="p" :label="p + ' 优先级'" :value="p" />
+            </el-select>
+          </div>
+          <div class="filter-right">
             <el-button v-if="hasActiveFilter||badOnly" link type="primary" @click="resetFilters">清除筛选</el-button>
             <el-button class="show-results" type="primary" @click="showFilters=false">查看 {{filteredCases.length}} 条结果</el-button>
           </div>
@@ -176,7 +177,7 @@
             <div
               v-for="c in pagedCases"
               :key="c.id"
-              class="case-card"
+              class="case-card" :data-case-id="c.id"
               :class="statusClass(c.status, c.needs_retest)"
               role="link"
               tabindex="0"
@@ -209,7 +210,7 @@
                 <p v-if="!isCompact && c.description" class="case-desc">{{ c.description }}</p>
               </div>
 
-              <div class="case-status-col">
+              <div class="case-status-col"><small class="column-label">{{c.conclusion_source||"当前"}}结论 {{c.conclusion_time?formatShortDateTime(c.conclusion_time):""}}</small>
                 <span class="v3-status-pill" :class="statusClass(c.status, c.needs_retest)">
                   {{ caseStatusText(c) }}
                 </span>
@@ -222,12 +223,12 @@
                 </span>
               </div>
 
-              <div class="case-run-col">
+              <div class="case-run-col"><small class="column-label">最近自动化</small>
                 <div class="run-line">
                   <span class="run-dot" :class="runTone(c)"></span>
                   <span class="run-result" :class="runTone(c)">{{ lastRunTitle(c) }}</span>
                 </div>
-                <div v-if="!isCompact" class="run-sub">{{ lastRunMeta(c) }}</div>
+                <div v-if="c.last_run_at" class="run-sub">{{ lastRunMeta(c) }}</div>
               </div>
 
               <div class="case-actions" @click.stop>
@@ -236,19 +237,14 @@
                 </el-button>
                 <div class="action-links">
                   <el-button link type="primary" size="small" @click="openDetail(c)">查看详情</el-button>
-                  <el-button v-if="appStore.canWriteAsset" link type="primary" size="small" @click="openEditDialog(c)">
-                    编辑
-                  </el-button>
-                  <el-button
-                    v-if="appStore.canWriteAsset"
-                    link
-                    type="danger"
-                    size="small"
-                    :loading="deletingId === c.id"
-                    @click="handleDelete(c)"
-                  >
-                    删除
-                  </el-button>
+                  <el-dropdown v-if="appStore.canWriteAsset" trigger="click">
+                    <el-button link size="small">更多 ▾</el-button>
+                    <template #dropdown><el-dropdown-menu>
+                     <el-dropdown-item @click="openEditDialog(c)">编辑</el-dropdown-item>
+                     <el-dropdown-item @click="copyCase(c)">复制用例</el-dropdown-item>
+                     <el-dropdown-item divided :disabled="deletingId===c.id" @click="handleDelete(c)">删除</el-dropdown-item>
+                    </el-dropdown-menu></template>
+                  </el-dropdown>
                 </div>
               </div>
             </div>
@@ -402,7 +398,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, reactive, ref, watch } from 'vue'
+import { computed, nextTick, reactive, ref, watch, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   CircleCheck,
@@ -433,7 +429,11 @@ const appStore = useAppStore()
 import CaseModuleTree from '@/components/v3/CaseModuleTree.vue'
 import {folderPath} from '@/utils/folders'
 const badOnly=ref(false)
-const showFilters = ref(window.innerWidth>900)
+const narrow = window.matchMedia('(max-width:1180px)')
+const showFilters = ref(!narrow.matches)
+function layoutChange(){showFilters.value=!narrow.matches}
+narrow.addEventListener('change',layoutChange)
+onBeforeUnmount(()=>narrow.removeEventListener('change',layoutChange))
 const store = useV3WorkspaceStore()
 const folders = computed(()=>store.workspace?.folders||[])
 const scopeLabel = computed(()=>[badOnly.value?'仅异常':moduleFilter.value==='_none'?'未分配模块':'全部用例',keyword.value,selectedModuleNode.value?.path,(statusFilter.value?({not_started:'未开始',orchestrating:'编排中',failed:'失败',needs_retest:'需复测',auto_passed:'自动化通过',manual_passed:'人工通过',blocked:'阻塞'} as Record<string,string>)[statusFilter.value]:''),priorityFilter.value].filter(Boolean).join(' · '))
@@ -468,7 +468,7 @@ const moduleFilter = ref('')
 const statusFilter = ref('')
 const priorityFilter = ref('')
 const sortBy = ref<SortValue>('updated_desc')
-const density = ref<DensityValue>('comfortable')
+const density = ref<DensityValue>('compact')
 const currentPage = ref(1)
 const pageSize = ref(DEFAULT_PAGE_SIZE)
 
@@ -811,6 +811,12 @@ watch(
         if(saved){
          const s=JSON.parse(saved)
          keyword.value=s.keyword;moduleFilter.value=s.module;statusFilter.value=s.status;priorityFilter.value=s.priority;badOnly.value=s.bad
+         if(s.sort)sortBy.value=s.sort
+         if(s.density)density.value=s.density
+         if(s.size)pageSize.value=s.size
+         nextTick(()=>{currentPage.value=s.page||1;nextTick(()=>{
+          if(s.id)document.querySelector('[data-case-id="'+CSS.escape(s.id)+'"]')?.scrollIntoView({block:'nearest'})
+         })})
         }
       }
     })
@@ -943,12 +949,16 @@ function lastRunMeta(c: V3Case): string {
   return mode + ' · ' + formatShortDateTime(c.last_run_at)
 }
 
+function rememberList(c:V3Case){
+  sessionStorage.setItem('qa:case-filter:'+store.projectId,JSON.stringify({keyword:keyword.value,module:moduleFilter.value,status:statusFilter.value,priority:priorityFilter.value,bad:badOnly.value,density:density.value,sort:sortBy.value,page:currentPage.value,size:pageSize.value,id:c.id}))
+}
 function openDetail(c: V3Case) {
-  sessionStorage.setItem('qa:case-filter:'+store.projectId,JSON.stringify({keyword:keyword.value,module:moduleFilter.value,status:statusFilter.value,priority:priorityFilter.value,bad:badOnly.value}))
+  rememberList(c)
   void router.push({ path: '/test-cases/' + encodeURIComponent(c.id) })
 }
 
 function goOrchestration(c: V3Case) {
+  rememberList(c)
   void router.push({ path: '/orchestration', query: { caseId: c.id } })
 }
 
@@ -965,6 +975,14 @@ function openCreateDialog() {
   })
 }
 
+async function copyCase(c:V3Case){
+ try{await ElMessageBox.confirm('复制基本信息、编排和测试数据，不复制执行记录及证据。','复制用例')}catch{return}
+ const created=store.createCase({...c,tags:[...c.tags],title:c.title+' · 副本'})
+ created.orchestration=JSON.parse(JSON.stringify(c.orchestration))
+ created.dataset=JSON.parse(JSON.stringify(c.dataset))
+ await store.saveNow()
+ ElMessage.success('已复制 '+created.title)
+}
 function openEditDialog(c: V3Case) {
   if (!appStore.canWriteAsset) return
   dialogMode.value = 'edit'
@@ -1103,7 +1121,7 @@ async function handleDelete(c: V3Case) {
 
 <style scoped>
 .v3-cases-page {
-  max-width: 1420px;
+  max-width: none;
   margin: 0 auto;
   padding-bottom: 36px;
 }
@@ -2214,21 +2232,26 @@ html.dark .pager-card :deep(.el-pagination.is-background .btn-next:not(:disabled
   }
 }
 .case-browser,.scope-line{display:flex;align-items:flex-start;gap:16px}
+.sort-tools{display:flex;gap:12px;margin-left:auto;align-items:center}.sort-tools .sort-select{width:168px}
 .scope-line{align-items:center;font-size:13px;flex-wrap:wrap;margin:14px 0;color:var(--qa-muted)}
-.case-results{min-width:0;flex:1;display:flex;flex-direction:column;align-self:stretch;min-height:calc(100vh - 355px)}
-.case-results .pager-card{margin-top:auto}
+.case-results{min-width:0;flex:1;display:flex;flex-direction:column;align-self:flex-start;container-type:inline-size}
+.case-results .pager-card{margin:0}
 .case-results .case-list{padding-bottom:14px}
 .case-browser .filter-card{position:sticky;top:4px;flex:0 0 250px;padding:15px;max-height:calc(100vh - 94px);overflow:auto;font-size:13px;margin:0}
 .case-browser :is(.filter-card,.filter-left,.filter-right){display:flex;flex-direction:column;align-items:stretch;flex-wrap:nowrap;gap:12px}
 .case-browser :is(.filter-left,.filter-right,.kw-input,.filter-select,.module-select,.sort-select){width:100%;min-width:0;max-width:none;flex:none}
 .business-legacy{max-height:150px;overflow:auto;cursor:pointer;font-size:12px}.folder-caption{color:var(--qa-muted);font-size:12px;margin-bottom:5px}
 .show-results,.filter-shade{display:none}
-@media(max-width:1470px) and (min-width:721px){
+@container(max-width:699px){
 .case-results .case-card{grid-template-columns:minmax(0,1fr) 138px;grid-template-areas:'main actions' 'status run';gap:10px}
 }
-@media(max-width:900px){
+@media(max-width:1180px){
 .case-browser .filter-card{position:fixed;inset:0 auto 0 0;width:min(320px,92vw);z-index:1910;max-height:100dvh;border-radius:0}
 .filter-shade{display:block;position:fixed;inset:0;background:#0f172a70;z-index:1909}
 .show-results{display:block}
 }
+.column-label{display:block;color:var(--qa-muted);font-size:11px;margin-bottom:3px}
+.case-results .case-desc{max-width:80ch}.case-results .case-list.is-compact{gap:6px}
+@container(min-width:700px){.case-results .case-card{grid-template-columns:minmax(0,1fr) 108px 154px 128px;grid-template-areas:'main status run actions';gap:12px}}
+@container(max-width:540px){.case-results .case-card{grid-template-columns:1fr 1fr;grid-template-areas:'main main' 'status run' 'actions actions'}}
 </style>

@@ -289,6 +289,26 @@ class DataUse(Base):
     info: Mapped[dict]=mapped_column(JSON)
 
 
+@router.get("/catalogs")
+async def catalog_list(pid:int, env:str, db:AsyncSession=Depends(get_db), user=Depends(writer)):
+    from app.services.v3_lookup import catalogs
+    await access(pid,user,db)
+    return ok({k:v["columns"] for k,v in catalogs(pid,env,user.username).items()})
+
+
+@router.post("/lookup")
+async def preview_lookup(pid:int, body:dict, db:AsyncSession=Depends(get_db), user=Depends(writer)):
+    from app.services.v3_lookup import resolve, catalogs
+    await access(pid, user, db)
+    try:
+        env = body.get("env","")
+        result = await resolve(body["config"], body.get("row", {}), body.get("outputs", {}),
+                        body.get("responses", {}), body.get("inputs", {}), catalogs(pid,env,user.username), env, preview=True)
+        return ok(redact(result))
+    except (ValueError, KeyError, TypeError, AttributeError) as exc:
+        raise HTTPException(400, str(exc) if type(exc)==ValueError and not str(exc).isascii() else "检查字段和条件格式")
+
+
 @router.get("/desk")
 async def desk(pid:int, db:AsyncSession=Depends(get_db),user=Depends(get_current_user)):
     if user.role!="admin":

@@ -15,12 +15,12 @@
 
     <el-row :gutter="16">
       <!-- Left Shared Module Tree -->
-      <el-col :xs="24" :md="6">
+      <el-col :xs="24" :sm="24" :lg="6" class="bug-modules">
         <ModuleTreePanel mode="defects" />
       </el-col>
 
       <!-- Right Triage & Bug Tracking Workspace -->
-      <el-col :xs="24" :md="18">
+      <el-col :xs="24" :sm="24" :lg="18">
         <el-card shadow="never">
           <el-tabs v-model="activeTab">
             <!-- Tab 1: Failure Triage Queue -->
@@ -44,12 +44,12 @@
               />
 
               <el-table :data="pendingTriageList" stripe>
-                <el-table-column prop="source" label="来源" width="115">
+                <el-table-column prop="source" label="来源" width="92">
                   <template #default="{ row }">
                     <el-tag size="small" effect="plain">{{ row.source }}</el-tag>
                   </template>
                 </el-table-column>
-                <el-table-column label="失败所属模块 &amp; 对应开发" min-width="185">
+                <el-table-column label="失败所属模块 &amp; 对应开发" min-width="155">
                   <template #default="{ row }">
                     <div style="font-weight: 600; font-size: 13px">{{ v2.getModulePath(row.moduleId) }}</div>
                     <div style="font-size: 12px; color: #f59e0b">
@@ -57,7 +57,7 @@
                     </div>
                   </template>
                 </el-table-column>
-                <el-table-column label="关联用例 / 失败断言摘要" min-width="240">
+                <el-table-column label="关联用例 / 失败断言摘要" min-width="190">
                   <template #default="{ row }">
                     <div>
                       <el-tag size="small" type="info" style="margin-right: 6px">{{ row.evidence.caseCode }}</el-tag>
@@ -66,12 +66,12 @@
                     <div style="font-size: 12px; color: #ef4444; margin-top: 3px">{{ row.summary }}</div>
                   </template>
                 </el-table-column>
-                <el-table-column label="捕获时间" width="155">
+                <el-table-column label="捕获时间" width="122">
                   <template #default="{ row }">
                     <span style="font-size: 12px">{{ row.evidence.capturedAt }}</span>
                   </template>
                 </el-table-column>
-                <el-table-column label="研判操作" width="235">
+                <el-table-column label="研判操作" fixed="right" width="196">
                   <template #default="{ row }">
                     <el-button link type="primary" @click="previewEvidence(row.evidence)">查看证据包</el-button>
                     <el-button
@@ -149,7 +149,7 @@
                     </el-tag>
                   </template>
                 </el-table-column>
-                <el-table-column label="操作" width="160">
+                <el-table-column label="操作" fixed="right" width="150">
                   <template #default="{ row }">
                     <el-button link type="primary" @click.stop="openBugDrawer(row)">详情 &amp; 判定</el-button>
                     <el-button
@@ -566,6 +566,8 @@ function handleResetProto() {
 </script>
 
 <style scoped>
+.page-header{flex-wrap:wrap;gap:12px}
+@media(max-width:1199px){.bug-modules{max-height:258px;overflow:auto;margin-bottom:16px}}
 .bug-head-bar {
   display: flex;
   justify-content: space-between;

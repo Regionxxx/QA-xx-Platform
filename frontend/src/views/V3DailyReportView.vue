@@ -538,7 +538,7 @@
 
           <div class="tester-table-wrap">
             <el-table :data="testersData" row-key="name" class="dr-table tester-table">
-              <el-table-column label="姓名" min-width="152">
+              <el-table-column label="姓名" fixed min-width="128">
                 <template #default="{ row, $index }">
                   <div class="tester-name-cell">
                     <span class="rank-badge" :class="{ 'is-top': $index === 0 && row.completed > 0 }">{{ $index + 1 }}</span>
@@ -619,7 +619,7 @@
         <div class="card-body cases-body">
           <div class="cases-table-wrap">
             <el-table :data="caseRows" row-key="id" class="dr-table case-table" :max-height="620">
-              <el-table-column label="用例" min-width="270">
+              <el-table-column label="用例" min-width="222" fixed>
                 <template #default="{ row }">
                   <div class="case-cell">
                     <button type="button" class="case-link" :title="'查看用例：' + row.title" @click="openCase(row)">
@@ -633,7 +633,7 @@
                   </div>
                 </template>
               </el-table-column>
-              <el-table-column label="模块" min-width="158">
+              <el-table-column label="模块" min-width="120">
                 <template #default="{ row }">
                   <div class="module-cell">
                     <span class="module-dot" :style="{ background: row.module_id ? moduleColor(row.module_id) : '#94a3b8' }"></span>
@@ -669,7 +669,7 @@
                   </span>
                 </template>
               </el-table-column>
-              <el-table-column label="归属执行人" min-width="124">
+              <el-table-column label="归属执行人" min-width="106">
                 <template #default="{ row }">
                   <span v-if="row.actor" class="actor-cell">
                     <span class="person-avatar is-sm" :class="avatarToneClass(row.actor)">{{ personInitial(row.actor) }}</span>
