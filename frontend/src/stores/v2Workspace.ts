@@ -168,6 +168,7 @@ export interface TriageFailureItem {
 }
 
 export interface DefectItem {
+  impacts?:{cid:string;session:string;index:number;version?:string;row?:string;actor:string;time:string}[]
   id: string
   bugCode: string
   moduleId: string

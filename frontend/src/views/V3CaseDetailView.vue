@@ -1317,7 +1317,7 @@ async function loadRuns() {
   try {
     related.value=[]
     void api.getV2Workspace(pid).then(r=>{
-      if(seq===runsSeq&&r.data?.project_id===pid)related.value=(r.data.payload?.defects||[]).filter((b:any)=>b.evidence?.v3CaseId===cid)
+      if(seq===runsSeq&&r.data?.project_id===pid)related.value=(r.data.payload?.defects||[]).filter((b:any)=>b.evidence?.v3CaseId===cid||b.impacts?.some((i:any)=>i.cid===cid))
     }).catch(()=>{})
     const res = await api.listV3CaseRuns(pid, cid, 10)
     if (seq !== runsSeq) return

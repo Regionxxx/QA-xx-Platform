@@ -24,7 +24,9 @@
         <el-option v-for="s in sources" :label="s.name+(s.sample?' · 隔离样例':' · '+s.kind)" :value="s.name"/>
        </el-select>
       </el-form-item>
-      <el-form-item label="关键词 / Trace ID"><el-input v-model="form.keyword" maxlength="120"/></el-form-item>
+      <el-form-item label="日志关键词（可选）"><el-input v-model="form.keyword" maxlength="120"/></el-form-item>
+      <el-form-item label="关联 Trace ID"><el-input v-model="form.trace" maxlength="120" placeholder="未提供时仅为候选匹配"/></el-form-item>
+      <el-form-item label="请求时间（含时区）"><el-input v-model="form.point" placeholder="ISO 8601，例如 2026-12-18T09:30:00+08:00"/><el-button link @click="form.point=new Date().toISOString()">使用当前时间</el-button></el-form-item>
       <el-form-item label="容器最近秒数 / 每来源尾行上限"><el-input-number style="width:48%" v-model="form.seconds" :min="1" :max="3600"/><el-input-number style="width:48%" v-model="form.limit" :min="1" :max="500"/></el-form-item>
       <p>只读取选定来源。数据库日志按文件尾部读取。请勿输入密码。</p>
       <el-button @click="preview" :disabled="!form.names.length||form.env!==env">试查所选来源</el-button>

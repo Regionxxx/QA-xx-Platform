@@ -4,6 +4,10 @@
       <summary>Mock · 项目各用例最近模拟记录（跨日期，不计入真实执行统计）</summary>
       <p v-for="s in report.simulations" :key="s.run_id">#{{s.run_id}} · {{s.title}} · {{s.status}} · <span v-for="m in s.scenes" :key="m.name">{{m.name}} v{{m.version}}　</span></p>
     </details>
+    <div v-if="report" class="attribution"><b>失败与阻塞归因</b>
+      <el-tag v-for="k in ['产品失败','环境故障','数据问题','待研判']" :key="k">{{k}} · {{caseRows.filter(c=>c.cause===k).length}}</el-tag>
+      <small>按当前筛选统计，未明确归因的异常归入待研判</small>
+    </div>
     <section class="report-hero">
       <div class="hero-main">
         <div class="hero-kicker">
@@ -857,6 +861,7 @@ interface TrendReportPoint {
 
 interface CaseReportRow {
   last_action:string
+  cause:string
   action_type:string
   owner:string
   bugs:string[]
@@ -1409,7 +1414,7 @@ function normalizeReport(raw: unknown): DailyReport {
         needs_retest: needsRetest,
         completed: rawCompleted && !needsRetest,
         actor: toText(item.actor),
-        last_action: toText(item.last_action), action_type: toText(item.action_type),
+        cause:toText(item.cause),last_action: toText(item.last_action), action_type: toText(item.action_type),
         owner:toText(item.owner),bugs:toStringArray(item.bugs),
       }
     })
@@ -1604,9 +1609,9 @@ async function exportDaily(print:boolean){
  const r=report.value
  if(!r||loading.value||error.value||exporting.value)return
  const title='QA日报_'+currentProjectName.value+'_'+r.date
- const head=['用例编号','标题','模块路径','优先级','状态','负责人','操作人','自动执行时间','人工标记时间','关联缺陷']
+ const head=['用例编号','标题','模块路径','优先级','状态','负责人','操作人','自动执行时间','人工标记时间','关联缺陷','异常归因']
  const paths=new Map(moduleRows.value.map(m=>[m.module_id,m.path]))
- const detail=(c:CaseReportRow)=>[c.id,c.title,paths.get(c.module_id||'')||c.module_name,c.priority,c.display_status,c.owner,c.actor,c.action_type==='auto'?c.last_action:'',c.action_type==='manual'?c.last_action:'',c.bugs.join('、')]
+ const detail=(c:CaseReportRow)=>[c.id,c.title,paths.get(c.module_id||'')||c.module_name,c.priority,c.display_status,c.owner,c.actor,c.action_type==='auto'?c.last_action:'',c.action_type==='manual'?c.last_action:'',c.bugs.join('、'),c.cause]
  const sheets:Sheet[]=[
   ['日报概览',[['项目','日期','筛选','应测','已完成','未完成','完成率','新增完成','数据口径'],[currentProjectName.value,r.date,exportScope.value,r.metrics.total,r.metrics.completed,r.metrics.incomplete,completionRateText.value,r.metrics.newly_completed,'上海时间 · 排除模拟记录']]],
   ['七日趋势',[['日期','应测','已完成','未完成','新增完成','完成率'],...r.trend.map(t=>[t.date,t.total,t.completed,t.incomplete,t.newly_completed,formatRateText(t.completion_rate,t.total)])]],
@@ -2622,6 +2627,7 @@ onBeforeUnmount(() => {
 }
 
 /* ============================== Hero ============================== */
+.attribution{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:14px;background:var(--el-bg-color);border-radius:12px;font-size:14px}
 .report-hero {
   position: relative;
   overflow: hidden;

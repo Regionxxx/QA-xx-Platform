@@ -14,9 +14,15 @@
    <p v-for="a in f.attachments">{{a.name}}</p>
    <p v-if="seed">已关联 {{seed.cid}} · 第 {{seed.index}} 步 · {{seed.files.length}} 份批次附件</p>
    <p v-else>可独立提单，无需运行记录。请在实际结果中附上脱敏日志或证据说明。</p>
-   <p v-if="similar">相似缺陷 · {{similar.bugCode}} {{similar.title}}</p>
+   <p v-for="b in similar">疑似重复 · {{b.bugCode}} {{b.title}}</p>
+   <div v-if="seed" style="display:flex;gap:12px">
+    <el-select clearable filterable v-model="existing" placeholder="按编号或标题查找已有缺陷">
+     <el-option v-for="b in v.defects" :key="b.id" :label="b.bugCode+' · '+b.title" :value="b.id"/>
+    </el-select>
+    <el-button type="primary" plain :disabled="!existing" @click="link">关联已有缺陷</el-button>
+   </div>
   </el-form>
-  <template #footer><el-button @click="visible=false">保留本页草稿</el-button><el-button type="primary" :loading="busy" @click="submit">提交缺陷</el-button></template>
+  <template #footer><el-button @click="visible=false">保留本页草稿</el-button><el-button type="primary" :disabled="!!existing" :loading="busy" @click="submit">提交缺陷</el-button></template>
  </el-dialog>
 </template>
 <script setup lang="ts">
@@ -29,11 +35,37 @@ const props=defineProps<{seed?:any}>(),emit=defineEmits(['created'])
 const app=useAppStore(),v=useV2WorkspaceStore(),visible=ref(false),busy=ref(false)
 const labels={env:'环境',version:'版本',frequency:'复现概率',setup:'预置条件',action:'复现步骤',expected:'预期结果',actual:'实际结果'}
 const f=ref<any>({})
-const similar=computed(()=>f.value.title&&v.defects.find((b:any)=>b.title.includes(f.value.title)))
+const existing=ref('')
+const similar=computed(()=>{
+ const q=String(f.value.title||'').toLowerCase().trim()
+ if(!q)return []
+ const grams=Array.from(q).map((_,i)=>q.slice(i,i+2)).filter(s=>s.length===2)
+ return v.defects.filter((b:any)=>{
+  const title=b.title.toLowerCase()
+  return title.includes(q)||grams.length&&grams.filter(g=>title.includes(g)).length/grams.length>=0.5
+ }).slice(0,4)
+})
+async function link(){
+ const s=props.seed,pid=app.currentProjectId
+ if(!pid||!s||busy.value)return
+ busy.value=true
+ try{
+  await v.syncFromBackend(pid,true)
+  const bug=v.defects.find((b:any)=>b.id===existing.value)
+  if(!bug||app.currentProjectId!==pid)return
+  const impacts=bug.impacts||[]
+  if(impacts.some((i:any)=>i.session===s.session&&i.index===s.index)||(bug.evidence.manual?.session===s.session&&bug.evidence.manual?.index===s.index))return ElMessage.info('该步骤已经关联')
+  const actor=app.user?.username||'',time=new Date().toISOString()
+  bug.impacts=[...impacts,{cid:s.cid,index:s.index,row:s.row,session:s.session,version:s.version,actor,time}]
+  bug.timeline.push({actor,time,action:'新增影响范围 '+s.cid+' · 步骤 '+s.index})
+  await v.persist(pid,true)
+  visible.value=false;emit('created',bug);ElMessage.success('已关联 '+bug.bugCode)
+ }finally{busy.value=false}
+}
 async function open(){
  await v.syncFromBackend(app.currentProjectId,true)
  if(!f.value.id)f.value={id:'bug-'+crypto.randomUUID(),title:'',level:'一般',owner:'',priority:'P2',module:'',attachments:[],...props.seed}
- visible.value=true
+ existing.value='';visible.value=true
 }
 async function attach(event:Event){
  const file=(event.target as HTMLInputElement).files?.[0]

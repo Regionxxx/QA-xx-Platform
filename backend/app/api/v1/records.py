@@ -1,5 +1,7 @@
 """Project-scoped manual sessions and read-only log adapters."""
 import asyncio
+import io
+import zipfile
 import hashlib
 import logging
 import json
@@ -117,7 +119,10 @@ async def save(pid: int, cid: str, key: str, body: dict, db: AsyncSession = Depe
                 raise HTTPException(400, "请记录各步骤的实际情况及结论，未执行步骤可标阻塞并写明原因")
             states = {s["state"] for s in steps}
             mark = "failed" if "failed" in states else "blocked" if "blocked" in states else "passed"
-            note = "手工批次 "+key+" "+str(doc.get("note",""))[:300]
+            cause = doc.get("cause","待研判")
+            if cause not in ("产品失败","环境故障","数据问题","待研判"):
+                raise HTTPException(400,"异常归因无效")
+            note = "手工批次 ["+cause+"] "+key+" "+str(doc.get("note",""))[:300]
             await mark_v3_case(pid, cid, MarkRequest(mark=mark, note=note), db, user)
         else:
             await db.commit()
@@ -175,12 +180,12 @@ async def choices(pid:int,env:str,db:AsyncSession=Depends(get_db),user=Depends(w
 
 async def read_logs(source, seconds, limit):
     if source.get("sample"):
-        return "INFO 示例订单 order-001 完成\nWARN 示例订单 order-002 等待确认"
+        return now()+" INFO 示例订单 order-001 trace=demo-001 完成\n"+now()+" WARN 示例订单 order-002 等待确认"
     kind=source["kind"]
     if kind=="Docker":
-        cmd=["docker","--context",source["context"],"logs","--since",str(seconds)+"s","--tail",str(limit),source["container"]]
+        cmd=["docker","--context",source["context"],"logs","--timestamps","--since",str(seconds)+"s","--tail",str(limit),source["container"]]
     elif kind=="K8s":
-        cmd=["kubectl","--context",source["context"],"-n",source["namespace"],"logs",source["pod"],"-c",source["container"],"--since="+str(seconds)+"s","--tail="+str(limit)]
+        cmd=["kubectl","--context",source["context"],"-n",source["namespace"],"logs","--timestamps",source["pod"],"-c",source["container"],"--since="+str(seconds)+"s","--tail="+str(limit)]
         if source.get("previous"):
             cmd.append("--previous")
     elif kind=="数据库日志":
@@ -229,9 +234,143 @@ async def preview(pid:int,body:dict,db:AsyncSession=Depends(get_db),user=Depends
                 raw=await asyncio.wait_for(read_logs(source,seconds,limit),8)
             lines=[line for line in raw.splitlines()[-limit:] if keyword.lower() in line.lower()]
             item["lines"]=[re.sub(r"(?i)(authorization|cookie|password|secret|token|api.key)[\"' ]*[:=].*",r"\1=***",line)[:600] for line in lines]
+            item["correlation"] = correlate(lines, body, seconds)
         except (ValueError,OSError,KeyError,asyncio.TimeoutError):
             item["error"]="来源不可用、超时或超过 64 KiB，请缩小范围"
         logging.getLogger("uvicorn.error").info("Log preview project=%s actor=%s env=%r source=%r status=%s",
                                                 pid,user.id,env,name,"error" if "error" in item else "ok")
         results.append(item)
     return ok(results)
+
+def parse_log_time(value):
+    # Docker and Kubernetes can emit nanoseconds. Python 3.8 accepts 3 or 6 digits.
+    normalized = re.sub(r"(?<=:\d\d)\.(\d+)", lambda m: "." + m[1][:6].ljust(6, "0"), value)
+    return datetime.fromisoformat(normalized.replace("Z", "+00:00"))
+
+
+def correlate(lines, body, seconds):
+    trace = str(body.get("trace") or "").strip()
+    point = str(body.get("point") or "")
+    if not lines:
+        return "无匹配日志"
+    if not trace:
+        return "候选 · 缺少 Trace ID"
+    matches = [line for line in lines if re.search(r"(?<![\w-])"+re.escape(trace)+r"(?![\w-])",line)]
+    if not matches:
+        return "Trace ID 不一致"
+    try:
+        start = parse_log_time(point)
+        if not start.tzinfo:
+            raise ValueError()
+    except ValueError:
+        return "候选 · 缺少带时区的请求时间"
+    offsets = []
+    for line in matches:
+        stamp = re.search(r"\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)",line)
+        if stamp:
+            try:
+                moment = parse_log_time(stamp[0])
+                offsets.append((moment-start).total_seconds())
+            except ValueError:
+                continue
+    if not offsets:
+        return "候选 · 日志缺少可识别的时区或时间"
+    delta = min(offsets,key=abs)
+    state = "超出时间窗" if abs(delta)>seconds else "检查时钟偏差" if abs(delta)>30 else "ID 与时间窗匹配"
+    return f"{state} · 最近偏差 {delta:+.1f} 秒 · ID 命中 {len(matches)}/{len(lines)}"
+
+
+class DataUse(Base):
+    __tablename__="qa_data_uses"
+    id: Mapped[str]=mapped_column(primary_key=True)
+    project: Mapped[int]
+    active_key: Mapped[str]=mapped_column(unique=True, nullable=True)
+    actor: Mapped[int]
+    info: Mapped[dict]=mapped_column(JSON)
+
+
+@router.get("/desk")
+async def desk(pid:int, db:AsyncSession=Depends(get_db),user=Depends(get_current_user)):
+    if user.role!="admin":
+        project=await db.get(Project,pid)
+        if not project or (project.owner_id!=user.id and user.username not in json.loads(os.getenv("QA_EVIDENCE_MEMBERS","{}")).get(str(pid),[])):
+            return ok(dict(drafts=[],uses=[]))
+    drafts=(await db.execute(select(Record).where(Record.project==pid,Record.author==user.id,Record.submitted==False).order_by(Record.stamp.desc()))).scalars()
+    uses=(await db.execute(select(DataUse).where(DataUse.project==pid))).scalars()
+    return ok(dict(drafts=[dict(id=r.id,case=r.case,title=r.content.get("title"),stamp=r.stamp,env=r.content.get("env")) for r in drafts],
+                   uses=[dict(**u.info,id=u.id,canRelease=user.role=="admin" or u.actor==user.id) for u in uses]))
+
+
+@router.post("/uses")
+async def reserve(pid:int,body:dict,db:AsyncSession=Depends(get_db),user=Depends(writer)):
+    await access(pid,user,db)
+    env=str(body.get("env") or "").strip()
+    label=str(body.get("label") or "").strip()
+    key=body.get("session")
+    record=await db.get(Record,key) if isinstance(key,str) else None
+    if not record or record.project!=pid or record.author!=user.id or record.submitted or not env or not label or max(len(env),len(label))>120:
+        raise HTTPException(400,"请选择自己的草稿并填写环境和脱敏数据标识")
+    unique=hashlib.sha256(json.dumps([pid,env.casefold(),label.casefold()]).encode()).hexdigest()
+    row=DataUse(id=uuid.uuid4().hex,project=pid,actor=user.id,active_key=unique,
+                info=dict(env=env,label=label,session=key,case=record.case,actor=user.username,at=now()))
+    db.add(row)
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(409,"此环境的数据已占用，请先核对清理清单")
+    return ok(True)
+
+
+@router.post("/uses/{uid}/release")
+async def release(pid:int,uid:str,db:AsyncSession=Depends(get_db),user=Depends(writer)):
+    await access(pid,user,db)
+    row=await db.get(DataUse,uid)
+    if not row or row.project!=pid or (user.role!="admin" and row.actor!=user.id):
+        raise HTTPException(403,"仅占用者或管理员可以确认清理")
+    await db.execute(update(DataUse).where(DataUse.id==uid,DataUse.active_key!=None).values(
+        active_key=None,info=dict(row.info,released=now(),releasedBy=user.username)))
+    await db.commit()
+    return ok(True)
+
+
+def redact(value):
+    if isinstance(value,list):
+        return [redact(i) for i in value]
+    if isinstance(value,dict):
+        return {k:("***" if re.search("token|password|secret|cookie|authorization",k,re.I) else redact(v)) for k,v in value.items()}
+    if isinstance(value,str):
+        value=re.sub(r"(?i)(authorization|cookie|password|secret|token|api.key|密码)[\"' ]*[:=：].*",r"\1=***",value)
+        return re.sub(r"(?<!\d)1\d{10}(?!\d)","[手机号]",value)
+    return value
+
+
+@router.get("/bundle/{key}")
+async def bundle(pid:int,key:str,originals:bool=False,db:AsyncSession=Depends(get_db),user=Depends(get_current_user)):
+    await access(pid,user,db)
+    record=await db.get(Record,key)
+    if not record or record.project!=pid or not record.submitted:
+        raise HTTPException(404,"仅可导出已提交批次")
+    if originals and user.role!="admin" and user.id!=record.author:
+        raise HTTPException(403,"仅管理员和本批次执行人可导出原件")
+    output=io.BytesIO()
+    with zipfile.ZipFile(output,"w",zipfile.ZIP_DEFLATED) as z:
+        doc=redact(record.content)
+        data=dict(case=record.case,batch=key,actor=record.username,submitted=record.stamp,content=doc)
+        z.writestr("record.json",json.dumps(data,ensure_ascii=False,indent=2))
+        z.writestr("steps.txt","\n\n".join(f"{i}. "+json.dumps(s,ensure_ascii=False,indent=2) for i,s in enumerate(doc["steps"],1)))
+        manifest=[]
+        size=0
+        for i,f in enumerate(record.content.get("files",[]),1):
+            row=await db.get(Attachment,f["id"])
+            if not row or row.project!=pid or row.author!=record.author or hashlib.sha256(row.data).hexdigest()!=row.digest or row.digest!=f["digest"]:
+                raise HTTPException(409,"附件完整性检查失败")
+            path=f"files/{i}."+row.name.split(".")[-1].lower()
+            manifest.append(dict(name=redact(row.name),sha256=row.digest,path=path if originals else None))
+            if originals:
+                size+=len(row.data)
+                if size>32*1024*1024:
+                    raise HTTPException(413,"原件超过 32 MiB，请单独下载")
+                z.writestr(path,row.data)
+        z.writestr("manifest.json",json.dumps(manifest,ensure_ascii=False,indent=2))
+    return Response(output.getvalue(),media_type="application/zip",headers={"Cache-Control":"no-store"})
