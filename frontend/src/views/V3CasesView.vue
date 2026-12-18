@@ -1,5 +1,5 @@
 <template>
-  <div class="v3-cases-page">
+  <div class="v3-cases-page" :class="{expandedStats}">
     <div class="page-head">
       <div class="head-main">
         <div class="eyebrow">TEST CASES · 用例资产</div>
@@ -7,6 +7,7 @@
         <p class="page-subtitle">先看完整描述，再一键进入自动化编排；用例状态、最近运行与数据配置在这里统一沉淀。</p>
       </div>
       <div class="head-actions">
+        <el-button class="stats-toggle" @click="expandedStats=!expandedStats">{{expandedStats?'收起统计':'统计详情'}}</el-button>
         <el-button
           :icon="Refresh"
           :loading="refreshing"
@@ -173,7 +174,7 @@
         </div>
 
         <template v-else>
-          <div ref="listAnchorRef" class="case-list" :class="{ 'is-compact': isCompact }">
+          <div ref="listAnchorRef" tabindex="0" role="region" aria-label="用例列表" class="case-list" :class="{ 'is-compact': isCompact }">
             <div
               v-for="c in pagedCases"
               :key="c.id"
@@ -476,6 +477,7 @@ const pageLoading = ref(false)
 const refreshing = ref(false)
 const loadError = ref('')
 const deletingId = ref('')
+const expandedStats=ref(false)
 const listAnchorRef = ref<HTMLElement | null>(null)
 let loadSeq = 0
 
@@ -790,6 +792,9 @@ watch([badOnly,keyword, moduleFilter, statusFilter, priorityFilter, sortBy], () 
 })
 
 // 数据变化 / 删除 / 筛选导致总页数收缩时，页码自动回退到最后一页（删空一页时回退到新的末页）。
+watch([badOnly,keyword,moduleFilter,statusFilter,priorityFilter,sortBy,currentPage,pageSize],()=>{
+  if(listAnchorRef.value)listAnchorRef.value.scrollTop=0
+},{flush:'post'})
 watch([totalPages, pageSize], () => {
   const max = totalPages.value
   if (currentPage.value > max) currentPage.value = max
@@ -815,7 +820,14 @@ watch(
          if(s.density)density.value=s.density
          if(s.size)pageSize.value=s.size
          nextTick(()=>{currentPage.value=s.page||1;nextTick(()=>{
-          if(s.id)document.querySelector('[data-case-id="'+CSS.escape(s.id)+'"]')?.scrollIntoView({block:'nearest'})
+          const list=listAnchorRef.value
+          if(!list||store.projectId!==pid)return
+          list.scrollTop=s.top||0
+          const row=list.querySelector<HTMLElement>('[data-case-id="'+CSS.escape(s.id)+'"]')
+          if(row){
+            const bounds=list.getBoundingClientRect(),rect=row.getBoundingClientRect()
+            if(rect.top<bounds.top||rect.bottom>bounds.bottom) list.scrollTop+=rect.top-bounds.top
+          }
          })})
         }
       }
@@ -871,7 +883,7 @@ function handlePageChange(page: number) {
   currentPage.value = next
   // 从页脚翻页后回到列表顶部，避免停留在上一页的页脚位置。
   void nextTick(() => {
-    listAnchorRef.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    if(listAnchorRef.value)listAnchorRef.value.scrollTop=0
   })
 }
 
@@ -950,7 +962,7 @@ function lastRunMeta(c: V3Case): string {
 }
 
 function rememberList(c:V3Case){
-  sessionStorage.setItem('qa:case-filter:'+store.projectId,JSON.stringify({keyword:keyword.value,module:moduleFilter.value,status:statusFilter.value,priority:priorityFilter.value,bad:badOnly.value,density:density.value,sort:sortBy.value,page:currentPage.value,size:pageSize.value,id:c.id}))
+  sessionStorage.setItem('qa:case-filter:'+store.projectId,JSON.stringify({keyword:keyword.value,module:moduleFilter.value,status:statusFilter.value,priority:priorityFilter.value,bad:badOnly.value,density:density.value,sort:sortBy.value,page:currentPage.value,size:pageSize.value,id:c.id,top:listAnchorRef.value?.scrollTop}))
 }
 function openDetail(c: V3Case) {
   rememberList(c)
@@ -2254,4 +2266,49 @@ html.dark .pager-card :deep(.el-pagination.is-background .btn-next:not(:disabled
 .case-results .case-desc{max-width:80ch}.case-results .case-list.is-compact{gap:6px}
 @container(min-width:700px){.case-results .case-card{grid-template-columns:minmax(0,1fr) 108px 154px 128px;grid-template-areas:'main status run actions';gap:12px}}
 @container(max-width:540px){.case-results .case-card{grid-template-columns:1fr 1fr;grid-template-areas:'main main' 'status run' 'actions actions'}}
+
+/* Only the cards scroll. The footer follows a short list and remains visible for a long one. */
+.v3-cases-page{height:100%;min-height:0;padding:0;display:flex;flex-direction:column;overflow:hidden}
+.page-head,.stat-strip,.scope-line,.case-results .pager-card,.module-scope{flex:none}
+.v3-cases-page .case-browser{flex:1;min-height:0;align-items:stretch}
+.case-browser .case-results{align-self:stretch;min-height:0;overflow:hidden}
+.case-results .case-list{flex:0 1 auto;min-height:0;padding:0 4px 0 0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;outline-offset:-2px}
+.case-list .case-card{flex:none}
+.case-results .case-list+.pager-card{margin-top:14px}
+.case-browser .filter-card{min-height:0;max-height:100%;position:relative;top:auto;overflow:auto;overscroll-behavior:contain;align-self:flex-start}
+.case-browser .filter-card .filter-left{flex:1 1 auto;min-height:0}
+.filter-left>:not(.business){flex:none}
+.filter-card :deep(.business){min-height:94px;display:flex;flex-direction:column}
+.filter-card :deep(.business .tree-scroll){min-height:60px;overflow:auto;overscroll-behavior:contain;max-height:none}
+.filter-card :deep(.branch.root),.filter-card :deep(.owner){flex:none}
+.state-card,.skeleton-panel{overflow:auto;overscroll-behavior:contain}
+.stats-toggle{display:none}
+@media(max-height:900px),(max-width:1180px){
+ .page-head{margin:0 0 10px;align-items:center}
+ .page-head .eyebrow,.page-head .page-subtitle{display:none}
+ .page-head .page-title{font-size:21px;margin:0}
+ .stats-toggle{display:inline-flex}
+ .stat-strip{grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:0;gap:8px}
+ .v3-stat{padding:9px 12px;gap:8px}
+ .v3-cases-page:not(.expandedStats) :is(.stat-hint,.stat-icon){display:none}
+ .v3-cases-page:not(.expandedStats) .stat-content{display:flex;align-items:center;gap:10px}
+ .stat-value{font-size:18px;line-height:1.3;margin:0}
+ .scope-line{margin:10px 0;gap:8px}
+ .case-browser .filter-card{padding:12px}
+}
+@media(max-width:1180px){
+ .case-browser .filter-card{position:fixed;inset:0 auto 0 0;height:100dvh;max-height:100dvh}
+}
+@media(max-width:760px),(max-height:600px){
+ .page-head{flex-direction:row;flex-wrap:wrap;gap:6px}
+ .head-actions{width:auto;flex-wrap:wrap;gap:4px}
+ .head-actions .el-button{margin:0;padding:6px 8px}
+ .stat-strip{display:none}
+ .expandedStats .stat-strip{display:grid;grid-template-columns:1fr 1fr;max-height:100px;overflow:auto}
+ .scope-line{max-height:80px;overflow:auto}
+ .case-results .pager-summary{display:none}
+ .case-results .pager-card{padding:6px;max-height:92px;overflow:auto}
+ .case-results .pager-card :deep(.el-pagination){flex-wrap:wrap;row-gap:4px}
+ .case-results .pager-card :deep(.el-pagination__jump){display:none}
+}
 </style>

@@ -66,7 +66,8 @@
       </div>
       <div class="node-summary">{{ node.config?.lookup ? '输出 · '+node.config.lookup.maps.map((m:any)=>m.name).join(' / ') : node.part ? (nodes.find(n=>edges.some(e=>(e.source===node.id&&e.target===n.id)||(e.target===node.id&&e.source===n.id)))?.alias || (node.part==='stop'?'从接口连入':'拖动右侧端口连接接口')) : ifaceOf(node)?.summary || '未填写中文摘要' }}</div>
       <div class="node-foot">
-        <span class="node-alias" :title="'节点别名：' + node.alias"><template v-if="node.part">{{edges.some(e=>e.target===node.id||e.source===node.id)?'已连接':'待连接'}}</template><template v-else><span class="nodes-prefix">nodes.</span>{{ node.alias }}</template></span>
+        <button v-if="node.mock_id" type="button" class="mock-chip" :title="mockLabel(node)" @pointerdown.stop @click.stop="emit('mock',node.id)">{{mockLabel(node)}}</button>
+        <span v-else class="node-alias" :title="'节点别名：' + node.alias"><template v-if="node.part">{{edges.some(e=>e.target===node.id||e.source===node.id)?'已连接':'待连接'}}</template><template v-else><span class="nodes-prefix">nodes.</span>{{ node.alias }}</template></span>
         <span v-if="isExpected(node)" class="node-expected">预期失败</span>
         <span v-if="!node.part && ifaceOf(node)?.debug_status !== 'debugged'" class="node-undebug" title="接口未调试或需重新调试；运行前会给出软警告">待调试</span>
       </div>
@@ -89,10 +90,10 @@
     </div>
 
     <template v-for="n in nodes" :key="'parts-'+n.id">
-      <button v-if="n.components?.length||n.mock_id" type="button" class="linked-parts"
+      <button v-if="n.components?.length" type="button" class="linked-parts"
         :style="{left:(n.x+6)+'px',top:(n.y+NODE_H+9)+'px',maxWidth:(NODE_W-12)+'px'}"
         :title="n.components?.map(k=>parts[k]).join('、')" @click.stop="emit('parts',n.id)" @pointerdown.stop>
-        <b v-if="n.mock_id">Mock</b>
+
         <span v-for="k in n.components" :key="k" :class="{solid:['start','stop'].includes(k)}">{{parts[k]}}</span>
       </button>
     </template>
@@ -129,6 +130,7 @@ import {parts} from '@/utils/nodeParts'
 import { NODE_STATUS_META, V3_NODE_H, V3_NODE_W, expectsFailure } from '@/utils/v3'
 
 const props = defineProps<{
+  mocks?: import("@/stores/v3Workspace").V3Mock[]
   scopeNodes?: Set<string>
   nodes: V3Node[]
   edges: V3Edge[]
@@ -140,6 +142,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
+  (e:'mock',id:string):void
   (e:'box', ids:string[]):void
   (e:'parts', id:string):void
   (e: 'select-node', payload: { id: string; additive: boolean }): void
@@ -152,6 +155,10 @@ const emit = defineEmits<{
   (e: 'background-click'): void
 }>()
 
+function mockLabel(n:V3Node){
+ const scene=props.mocks?.find(m=>m.id===n.mock_id&&m.interface_id===n.interface_id)
+ return scene?'Mock · '+(scene.timeout?'超时':scene.status)+' · '+scene.name+' v'+scene.version:'Mock · 场景失效'
+}
 const NODE_W = V3_NODE_W
 const NODE_H = V3_NODE_H
 const canvasRef = ref<HTMLElement | null>(null)
@@ -757,4 +764,6 @@ html.dark .node-menu button.danger:hover { background: rgba(185, 28, 28, 0.2); }
 .v3-node.marked{outline:2px solid var(--el-color-primary);outline-offset:3px}
 .marquee{position:absolute;z-index:18;background:#6366f125;border:1px solid #6366f1;pointer-events:none}
 .v3-canvas{user-select:none}.node-summary{padding-right:46px}.tool .node-summary{padding-right:0}
+.mock-chip{border:0;background:var(--el-color-warning-light-9);color:var(--el-color-warning-dark-2);border-radius:5px;cursor:pointer;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:600 10px/17px system-ui;padding:0 5px;text-align:left}
+.mock-chip:hover{text-decoration:underline}
 </style>

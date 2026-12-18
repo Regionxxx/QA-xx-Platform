@@ -336,6 +336,30 @@ export const useV3WorkspaceStore = defineStore('v3Workspace', {
         void this.saveNow().catch(() => {})
       }, 700)
     },
+    // Keep the live graph unchanged until the scene and its binding are accepted together.
+    async saveMockChange(change:(draft:V3Workspace)=>void) {
+      const pid=this.projectId
+      if(!pid||this.running)throw Error('运行中不能修改场景')
+      await this.saveNow()
+      if(this.dirty||this.saving||!this.workspace||pid!==this.projectId||this.running)throw Error('工作区已变化，请重试')
+      const payload=cloneDeep(this.workspace)
+      change(payload)
+      const version=editCounter
+      this.saving=true
+      const task=api.saveV3Workspace(pid,payload).then(res=>{
+        if(this.projectId!==pid)return
+        if(version===editCounter){
+          this.applyPayload(res.data.payload)
+        }else{
+          // Retain unrelated edits made during the request.
+          change(this.workspace!)
+          this.touch()
+        }
+        this.lastSavedAt=res.data.updated_at
+      }).finally(()=>{this.saving=false;activeSave=null})
+      activeSave=task
+      await task
+    },
     async saveNow(): Promise<void> {
       if (!this.workspace || !this.projectId) return
       if (saveTimer) {
