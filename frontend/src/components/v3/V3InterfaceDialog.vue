@@ -1,0 +1,636 @@
+<template>
+  <el-dialog
+    :model-value="modelValue"
+    :title="isEdit ? '编辑接口' : '新建接口'"
+    width="880px"
+    top="5vh"
+    :close-on-click-modal="false"
+    destroy-on-close
+    class="v3-iface-dialog"
+    @update:model-value="(v: boolean) => emit('update:modelValue', v)"
+    @open="resetForm"
+  >
+    <div class="iface-top">
+      <div class="iface-top-left">
+        <el-icon><Connection /></el-icon>
+        <span>{{ isEdit ? '维护接口的文档、请求定义、断言与提取器；行为字段变更会使已有调试结论失效。' : '操作名使用 lowerCamelCase；中文摘要与接口文档为必填，便于项目内检索和复用。' }}</span>
+      </div>
+      <div class="iface-top-right">
+        <el-select v-model="templateKey" placeholder="从模板填充" size="small" style="width: 152px" @change="applyTemplate">
+          <el-option label="空白接口" value="blank" />
+          <el-option label="注册用户（V3 演示）" value="register" />
+          <el-option label="登录获取 Token" value="login" />
+          <el-option label="创建订单" value="createOrder" />
+          <el-option label="查询订单" value="queryOrder" />
+        </el-select>
+        <el-button size="small" @click="importVisible = true">
+          <el-icon><Upload /></el-icon> 导入 JSON
+        </el-button>
+      </div>
+    </div>
+
+    <el-form label-width="92px" label-position="left" class="iface-form">
+      <div class="form-grid">
+        <el-form-item label="操作名" required>
+          <el-input v-model="form.op_name" placeholder="如 createUser / payOrder" maxlength="64" />
+          <div class="field-hint">动作型 lowerCamelCase，项目内唯一</div>
+        </el-form-item>
+        <el-form-item label="所属模块">
+          <el-select v-model="form.module_id" placeholder="选择模块" clearable style="width: 100%">
+            <el-option v-for="m in moduleOptions" :key="m.id" :label="m.label" :value="m.id" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="请求方法" required>
+          <el-select v-model="form.method" style="width: 100%">
+            <el-option v-for="m in ['GET', 'POST', 'PUT', 'PATCH', 'DELETE']" :key="m" :label="m" :value="m" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="请求路径" required>
+          <el-input v-model="form.path" placeholder="/api/v1/demo/v3/register" />
+          <div class="field-hint">相对路径将拼接测试环境 base_url；支持变量，如 /query-order/双花括号变量</div>
+        </el-form-item>
+        <el-form-item label="中文摘要" required class="span-2">
+          <el-input v-model="form.summary" placeholder="一句话说明接口业务作用，如：注册测试用户账号" maxlength="120" />
+        </el-form-item>
+        <el-form-item label="接口文档" required class="span-2">
+          <el-input v-model="form.doc" type="textarea" :rows="5" placeholder="必填：说明业务作用、请求/响应、数据效果、使用方式与变量约定" />
+        </el-form-item>
+      </div>
+
+      <MockScenes v-if="interfaceId" :interface-id="interfaceId"/>
+      <el-tabs v-model="activeTab" class="iface-tabs">
+        <el-tab-pane label="请求定义" name="request">
+          <div class="form-section">
+            <div class="section-head">
+              <span class="v3-section-label">Headers</span>
+              <el-button text size="small" @click="form.headers.push({ key: '', value: '' })"><el-icon><Plus /></el-icon> 添加 Header</el-button>
+            </div>
+            <div v-for="(row, idx) in form.headers" :key="'h' + idx" class="kv-row">
+              <el-input v-model="row.key" placeholder="Key，如 Authorization" style="width: 210px" />
+              <el-input v-model="row.value" :placeholder="headerValuePlaceholder" />
+              <el-button text type="danger" @click="form.headers.splice(idx, 1)"><el-icon><Delete /></el-icon></el-button>
+            </div>
+            <div v-if="!form.headers.length" class="kv-empty">未配置请求头</div>
+          </div>
+          <div class="form-section">
+            <div class="section-head">
+              <span class="v3-section-label">Query 参数</span>
+              <el-button text size="small" @click="form.query.push({ key: '', value: '' })"><el-icon><Plus /></el-icon> 添加参数</el-button>
+            </div>
+            <div v-for="(row, idx) in form.query" :key="'q' + idx" class="kv-row">
+              <el-input v-model="row.key" placeholder="参数名" style="width: 210px" />
+              <el-input v-model="row.value" placeholder="参数值，支持变量" />
+              <el-button text type="danger" @click="form.query.splice(idx, 1)"><el-icon><Delete /></el-icon></el-button>
+            </div>
+            <div v-if="!form.query.length" class="kv-empty">未配置 Query 参数</div>
+          </div>
+          <div class="form-section">
+            <div class="section-head">
+              <span class="v3-section-label">请求体</span>
+              <div class="body-type-line">
+                <el-radio-group v-model="form.body_type" size="small" @change="onBodyTypeChange">
+                  <el-radio-button label="json">JSON</el-radio-button>
+                  <el-radio-button label="form">表单</el-radio-button>
+                  <el-radio-button label="raw">Raw</el-radio-button>
+                  <el-radio-button label="none">无请求体</el-radio-button>
+                </el-radio-group>
+              </div>
+            </div>
+            <V3BodyEditor
+              v-if="form.body_type !== 'none'"
+              v-model="form.bodyText"
+              :body-type="form.body_type"
+              :rows="8"
+              :placeholder="form.body_type === 'json' || form.body_type === 'form' ? bodyPlaceholder : '请求体内容'"
+            />
+            <div v-else class="kv-empty">当前接口不发送请求体</div>
+          </div>
+        </el-tab-pane>
+
+        <el-tab-pane label="断言与 SQL 校验" name="assertions">
+          <div class="form-section">
+            <div class="section-head">
+              <span class="v3-section-label">响应断言 / SQL 落库校验</span>
+              <el-button text size="small" @click="addAssertion"><el-icon><Plus /></el-icon> 添加断言</el-button>
+            </div>
+            <div v-for="(a, idx) in form.assertions" :key="'a' + idx" class="assertion-row">
+              <el-select v-model="a.type" style="width: 138px" @change="onAssertionTypeChange(a)">
+                <el-option label="状态码" value="status_code" />
+                <el-option label="JSONPath" value="jsonpath" />
+                <el-option label="SQL 校验" value="sql" />
+                <el-option label="响应文本包含" value="body_contains" />
+                <el-option label="响应耗时(ms)" value="response_time" />
+              </el-select>
+              <el-select v-model="a.operator" style="width: 104px">
+                <el-option v-for="op in operatorOptions" :key="op.value" :label="op.label" :value="op.value" />
+              </el-select>
+              <el-input v-if="a.type === 'jsonpath'" v-model="a.expr" placeholder="JSONPath，如 $.data.status" style="width: 190px" />
+              <el-input v-else-if="a.type === 'sql'" v-model="a.sql" placeholder="只读 SELECT，如 SELECT COUNT(*) AS cnt FROM ..." style="flex: 1; min-width: 220px" />
+              <el-input v-else-if="a.type === 'body_contains'" v-model="a.expected" placeholder="期望包含的文本" style="flex: 1" />
+              <el-input v-else v-model="a.expected" placeholder="期望值，如 200 / 0 / PAID" style="width: 170px" />
+              <el-input v-if="a.type === 'sql'" v-model="a.label" placeholder="校验说明（可选）" style="width: 150px" />
+              <el-button text type="danger" @click="form.assertions.splice(idx, 1)"><el-icon><Delete /></el-icon></el-button>
+            </div>
+            <div v-if="!form.assertions.length" class="kv-empty">未配置断言：运行时按 HTTP 2xx 判定成功；建议至少配置状态码断言</div>
+            <div class="field-hint">SQL 校验针对本地演示库（只读 SELECT）；期望值可使用变量，如 <span class="v3-mono">nodes.createSubs.subsId</span>。</div>
+          </div>
+          <div class="form-section">
+            <div class="section-head">
+              <span class="v3-section-label">输出变量提取器</span>
+              <el-button text size="small" @click="form.extractors.push({ name: '', source: 'json', expr: '' })"><el-icon><Plus /></el-icon> 添加提取器</el-button>
+            </div>
+            <div v-for="(ex, idx) in form.extractors" :key="'e' + idx" class="kv-row">
+              <el-input v-model="ex.name" placeholder="变量名，如 token" style="width: 160px" />
+              <el-select v-model="ex.source" style="width: 110px">
+                <el-option label="JSONPath" value="json" />
+                <el-option label="响应头" value="header" />
+                <el-option label="正则" value="regex" />
+              </el-select>
+              <el-input v-model="ex.expr" :placeholder="ex.source === 'json' ? '$.data.token' : ex.source === 'header' ? 'X-Trace-Id' : '正则表达式'" />
+              <el-button text type="danger" @click="form.extractors.splice(idx, 1)"><el-icon><Delete /></el-icon></el-button>
+            </div>
+            <div v-if="!form.extractors.length" class="kv-empty">未配置提取器；输出可在下游通过 nodes.节点别名.变量名 引用（Token 等敏感输出在证据中会脱敏）</div>
+          </div>
+        </el-tab-pane>
+
+        <el-tab-pane label="文档预览" name="preview">
+          <div class="doc-preview">
+            <div class="doc-head">
+              <span class="v3-method" :class="'m-' + form.method.toLowerCase()">{{ form.method }}</span>
+              <span class="doc-path v3-mono">{{ form.path }}</span>
+            </div>
+            <h4>{{ form.op_name }} · {{ form.summary || '未填写摘要' }}</h4>
+            <pre class="doc-body">{{ form.doc || '未填写接口文档' }}</pre>
+            <div class="doc-meta">
+              <span>断言 {{ form.assertions.length }} 条</span>
+              <span>提取器 {{ form.extractors.length }} 个</span>
+              <span>模块 {{ moduleName(form.module_id) }}</span>
+            </div>
+          </div>
+        </el-tab-pane>
+      </el-tabs>
+    </el-form>
+
+    <template #footer>
+      <div class="dialog-footer">
+        <el-button v-if="isEdit" type="danger" plain @click="removeInterface">删除接口</el-button>
+        <span class="footer-grow"></span>
+        <el-button @click="emit('update:modelValue', false)">取消</el-button>
+        <el-button type="primary" :loading="saving" @click="save">保存接口</el-button>
+      </div>
+    </template>
+
+    <el-dialog v-model="importVisible" title="导入接口 JSON" width="600px" append-to-body>
+      <div class="field-hint" style="margin-bottom: 8px">粘贴接口 JSON 对象（支持 op_name / summary / doc / method / path / headers / query / body / assertions / extractors / module_id），将填充到当前表单，保存后生效。</div>
+      <el-input v-model="importText" type="textarea" :rows="10" class="v3-mono-input" placeholder='{"op_name":"createUser","summary":"...","doc":"...","method":"POST","path":"/api/v1/demo/v3/register"}' />
+      <template #footer>
+        <el-button @click="importVisible = false">取消</el-button>
+        <el-button type="primary" @click="applyImportJson">解析并填充</el-button>
+      </template>
+    </el-dialog>
+  </el-dialog>
+</template>
+
+<script setup lang="ts">
+import { computed, reactive, ref, watch } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { Connection, Delete, Plus, Upload } from '@element-plus/icons-vue'
+import { useV3WorkspaceStore } from '@/stores/v3Workspace'
+import { moduleLabel, prettyJson, safeParseJson } from '@/utils/v3'
+import V3BodyEditor from './V3BodyEditor.vue'
+
+const props = defineProps<{
+  modelValue: boolean
+  interfaceId?: string | null
+  defaultModuleId?: string | null
+}>()
+const emit = defineEmits<{
+  (e: 'update:modelValue', value: boolean): void
+  (e: 'saved', interfaceId: string): void
+}>()
+
+import MockScenes from './MockScenes.vue'
+const store = useV3WorkspaceStore()
+const isEdit = computed(() => Boolean(props.interfaceId && store.interfaces.some((i) => i.id === props.interfaceId)))
+const activeTab = ref('request')
+const templateKey = ref('')
+const saving = ref(false)
+const importVisible = ref(false)
+const importText = ref('')
+const headerValuePlaceholder = 'Value，如 Bearer {{nodes.xxx.token}}'
+const bodyPlaceholder = '{\n  "phone": "{{data.phone}}"\n}'
+
+const form = reactive<any>({
+  op_name: '',
+  module_id: null as string | null,
+  summary: '',
+  doc: '',
+  method: 'POST',
+  path: '',
+  body_type: 'json',
+  bodyText: '',
+  headers: [] as Array<{ key: string; value: string }>,
+  query: [] as Array<{ key: string; value: string }>,
+  assertions: [] as any[],
+  extractors: [] as any[],
+})
+
+const moduleOptions = computed(() => store.modules.map((m) => ({ id: m.id, label: moduleLabel(store.modules, m.id) })))
+const operatorOptions = [
+  { label: '等于 eq', value: 'eq' },
+  { label: '不等于 ne', value: 'ne' },
+  { label: '包含 contains', value: 'contains' },
+  { label: '不包含 not_contains', value: 'not_contains' },
+  { label: '大于等于 gte', value: 'gte' },
+  { label: '小于等于 lte', value: 'lte' },
+  { label: '存在 exists', value: 'exists' },
+  { label: '非空 not_null', value: 'not_null' },
+]
+
+function moduleName(id: string | null) {
+  return id ? moduleLabel(store.modules, id) : '未分组'
+}
+
+function rowsFromObject(obj: any): Array<{ key: string; value: string }> {
+  return Object.keys(obj || {}).map((k) => ({ key: k, value: String(obj[k] ?? '') }))
+}
+
+function rowsToObject(rows: Array<{ key: string; value: string }>): Record<string, string> {
+  const out: Record<string, string> = {}
+  rows.forEach((r) => {
+    if (r.key && r.key.trim()) out[r.key.trim()] = r.value ?? ''
+  })
+  return out
+}
+
+function parseBodyText(bodyType: string, text: string): any {
+  if (bodyType === 'none') return null
+  if (bodyType === 'raw') return text
+  if (!text.trim()) return null
+  const parsed = safeParseJson(text)
+  if (!parsed.ok) throw new Error('请求体不是合法 JSON：' + parsed.error)
+  return parsed.value
+}
+
+function expectedToInput(value: any): string {
+  if (value === undefined || value === null) return ''
+  return typeof value === 'string' ? value : String(value)
+}
+
+function inputToExpected(type: string, raw: any, operator: string): any {
+  if (operator === 'exists' || operator === 'not_null') return null
+  const text = String(raw ?? '').trim()
+  if (type === 'status_code' || type === 'response_time' || type === 'sql') {
+    if (text !== '' && !Number.isNaN(Number(text))) return Number(text)
+    return text
+  }
+  if (text === 'true') return true
+  if (text === 'false') return false
+  if (text !== '' && !Number.isNaN(Number(text))) return Number(text)
+  return text
+}
+
+function normalizeAssertionForForm(a: any): any {
+  return {
+    type: a.type || 'status_code',
+    operator: a.operator || 'eq',
+    expr: a.expr || '',
+    sql: a.sql || '',
+    expectedRaw: expectedToInput(a.expected),
+    expected: a.expected,
+    label: a.label || '',
+  }
+}
+
+const templates: Record<string, any> = {
+  register: {
+    op_name: 'createUser', summary: '注册测试用户账号', method: 'POST', path: '/api/v1/demo/v3/register',
+    doc: 'POST /api/v1/demo/v3/register\n作用：创建一个新的测试会员账号，返回 userId 与鉴权 Token。\n请求体：phone（必填，11 位手机号）、idNo（证件号）、name（姓名）。\n成功响应：code=0，data.userId、data.token；手机号重复返回 409。\n数据效果：写入 v3_demo_members 表。',
+    body_type: 'json', body: { phone: '{{data.phone}}', idNo: '{{data.idNo}}', name: '{{data.name}}' },
+    headers: {}, query: {},
+    assertions: [
+      { type: 'status_code', operator: 'eq', expected: 200 },
+      { type: 'jsonpath', operator: 'eq', expr: '$.code', expected: 0 },
+    ],
+    extractors: [
+      { name: 'userId', source: 'json', expr: '$.data.userId' },
+      { name: 'token', source: 'json', expr: '$.data.token' },
+    ],
+  },
+  login: {
+    op_name: 'login', summary: '演示登录获取 Token', method: 'POST', path: '/api/v1/demo/login',
+    doc: 'POST /api/v1/demo/login\n作用：登录内置演示系统，返回演示 Token；后续订单接口在请求头携带 Authorization: Bearer Token。\n请求体：username、password。\n成功响应：code=0，data.access_token。',
+    body_type: 'json', body: { username: '{{data.username}}', password: '{{data.password}}' },
+    headers: {}, query: {},
+    assertions: [
+      { type: 'status_code', operator: 'eq', expected: 200 },
+      { type: 'jsonpath', operator: 'eq', expr: '$.code', expected: 0 },
+    ],
+    extractors: [{ name: 'token', source: 'json', expr: '$.data.access_token' }],
+  },
+  createOrder: {
+    op_name: 'createOrder', summary: '创建云主机订单（V2 演示靶场）', method: 'POST', path: '/api/v1/demo/orders',
+    doc: 'POST /api/v1/demo/orders\n作用：在 V2 演示靶场创建一条云主机订单并扣减配额，可验证动态函数、变量提取与 SQL 落库证据。\n请求头：Authorization: Bearer 上游 token。\n请求体：product（可用动态函数生成唯一规格）、quantity。\n成功响应：201，code=0，data.order_id、data.status=CREATED。',
+    body_type: 'json', body: { product: 'ecs-4c8g-{{$uuid}}', quantity: 1 },
+    headers: [{ key: 'Authorization', value: 'Bearer {{nodes.login.token}}' }], query: {},
+    assertions: [
+      { type: 'status_code', operator: 'eq', expected: 201 },
+      { type: 'jsonpath', operator: 'eq', expr: '$.data.status', expected: 'CREATED' },
+      { type: 'sql', operator: 'eq', sql: "SELECT COUNT(*) AS cnt FROM t_cloud_orders WHERE order_id = '{{nodes.createOrder.order_id}}'", expected: 1, label: '订单落库校验' },
+    ],
+    extractors: [
+      { name: 'order_id', source: 'json', expr: '$.data.order_id' },
+      { name: 'created_product', source: 'json', expr: '$.data.product' },
+    ],
+  },
+  queryOrder: {
+    op_name: 'queryOrder', summary: '回查订单状态（V2 演示靶场）', method: 'GET', path: '/api/v1/demo/orders/{{data.orderId}}',
+    doc: 'GET /api/v1/demo/orders/{order_id}\n作用：按订单号回查订单状态，验证下单闭环。\n请求头：Authorization: Bearer 上游 token。\n路径参数：orderId（节点中可覆盖为上游输出）。\n成功响应：code=0，data.product、data.status=CREATED。',
+    body_type: 'none', body: null,
+    headers: [{ key: 'Authorization', value: 'Bearer {{data.token}}' }], query: {},
+    assertions: [
+      { type: 'status_code', operator: 'eq', expected: 200 },
+      { type: 'jsonpath', operator: 'eq', expr: '$.data.status', expected: 'CREATED' },
+    ],
+    extractors: [],
+  },
+}
+
+const templateTitles: Record<string, string> = {
+  register: 'V3 注册用户', login: '演示登录', createOrder: '创建订单', queryOrder: '查询订单',
+}
+
+function setFromInterface(iface: any) {
+  form.op_name = iface.op_name || ''
+  form.module_id = iface.module_id || null
+  form.summary = iface.summary || ''
+  form.doc = iface.doc || ''
+  form.method = (iface.method || 'POST').toUpperCase()
+  form.path = iface.path || ''
+  form.body_type = iface.body_type || (iface.body === null || iface.body === undefined ? 'none' : 'json')
+  form.bodyText = form.body_type === 'json' ? prettyJson(iface.body ?? {}) : form.body_type === 'form' ? prettyJson(iface.body ?? {}) : form.body_type === 'raw' ? String(iface.body ?? '') : ''
+  form.headers = rowsFromObject(iface.headers || {})
+  form.query = rowsFromObject(iface.query || {})
+  form.assertions = (iface.assertions || []).map(normalizeAssertionForForm)
+  form.extractors = (iface.extractors || []).map((e: any) => ({ ...e }))
+}
+
+function blankForm() {
+  setFromInterface({
+    op_name: '', module_id: props.defaultModuleId || null, summary: '', doc: '', method: 'POST', path: '',
+    body_type: 'json', body: {}, headers: {}, query: {}, assertions: [], extractors: [],
+  })
+}
+
+function resetForm() {
+  activeTab.value = 'request'
+  templateKey.value = ''
+  importVisible.value = false
+  importText.value = ''
+  const existing = props.interfaceId ? store.interfaces.find((i) => i.id === props.interfaceId) : null
+  if (existing) setFromInterface(existing)
+  else blankForm()
+}
+
+watch(
+  () => props.modelValue,
+  (open) => {
+    if (open) setTimeout(resetForm, 0)
+  },
+)
+
+watch(
+  () => props.interfaceId,
+  () => {
+    if (props.modelValue) resetForm()
+  },
+)
+
+function applyTemplate(key: string) {
+  if (!key) return
+  if (key === 'blank') {
+    blankForm()
+    templateKey.value = ''
+    return
+  }
+  const tpl = templates[key]
+  if (!tpl) return
+  setFromInterface({ ...tpl, module_id: form.module_id || props.defaultModuleId || null })
+  templateKey.value = ''
+  ElMessage.success(`已填充模板：${templateTitles[key] || key}`)
+}
+
+function onBodyTypeChange() {
+  if (form.body_type === 'none') {
+    form.bodyText = ''
+  } else if (form.body_type === 'json' && !form.bodyText.trim()) {
+    form.bodyText = '{\n  \n}'
+  }
+}
+
+function addAssertion() {
+  form.assertions.push({ type: 'status_code', operator: 'eq', expr: '', sql: '', expectedRaw: '200', label: '' })
+}
+
+function onAssertionTypeChange(a: any) {
+  if (a.type === 'status_code') {
+    a.expectedRaw = '200'
+    a.operator = 'eq'
+  } else if (a.type === 'jsonpath') {
+    a.operator = 'eq'
+    a.expectedRaw = ''
+  } else if (a.type === 'sql') {
+    a.operator = 'eq'
+    a.expectedRaw = '1'
+  } else if (a.type === 'body_contains') {
+    a.operator = 'contains'
+    a.expectedRaw = ''
+  } else if (a.type === 'response_time') {
+    a.operator = 'lte'
+    a.expectedRaw = '3000'
+  }
+}
+
+function applyImportJson() {
+  const parsed = safeParseJson(importText.value)
+  if (!parsed.ok) {
+    ElMessage.error('JSON 解析失败：' + parsed.error)
+    return
+  }
+  const data = parsed.value
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    ElMessage.error('请粘贴一个接口 JSON 对象')
+    return
+  }
+  setFromInterface(data)
+  importVisible.value = false
+  importText.value = ''
+  ElMessage.success('已填充接口字段，请检查后保存')
+}
+
+function buildAssertions(): any[] {
+  return form.assertions.map((a: any) => {
+    const out: any = {
+      type: a.type,
+      operator: a.operator || 'eq',
+    }
+    if (a.type === 'jsonpath') out.expr = a.expr
+    if (a.type === 'sql') {
+      out.sql = a.sql
+      out.label = a.label || 'SQL 落库校验'
+    }
+    if (a.type === 'body_contains') {
+      out.expected = String(a.expectedRaw ?? '')
+    } else {
+      out.expected = inputToExpected(a.type, a.expectedRaw, out.operator)
+    }
+    if (a.type === 'status_code' || a.type === 'response_time') {
+      out.expected = Number(a.expectedRaw)
+    }
+    return out
+  }).filter((a: any) => {
+    if (a.type === 'jsonpath') return Boolean(a.expr)
+    if (a.type === 'sql') return Boolean(a.sql)
+    return true
+  })
+}
+
+async function save() {
+  if (!form.op_name || !form.summary.trim() || !form.doc.trim()) {
+    ElMessage.warning('操作名、中文摘要、接口文档均为必填')
+    return
+  }
+  if (!/^[a-z][A-Za-z0-9]*$/.test(form.op_name)) {
+    ElMessage.warning('操作名需为 lowerCamelCase（小写字母开头，仅字母数字），如 createUser、payOrder')
+    return
+  }
+  if (!form.path.trim()) {
+    ElMessage.warning('请求路径不能为空')
+    return
+  }
+  const dup = store.interfaces.find((i) => i.op_name === form.op_name && i.id !== (props.interfaceId || ''))
+  if (dup) {
+    ElMessage.warning(`操作名已被接口「${dup.summary || dup.op_name}」占用，请修改`)
+    return
+  }
+  let body: any = null
+  try {
+    body = parseBodyText(form.body_type, form.bodyText)
+  } catch (e: any) {
+    ElMessage.error(e.message)
+    return
+  }
+  const assertions = buildAssertions()
+  const extractors = form.extractors
+    .filter((e: any) => e.name && e.expr)
+    .map((e: any) => ({ name: e.name.trim(), source: e.source || 'json', expr: String(e.expr || '').trim() }))
+  const payload = {
+    op_name: form.op_name.trim(),
+    module_id: form.module_id || null,
+    summary: form.summary.trim(),
+    doc: form.doc.trim(),
+    method: form.method,
+    path: form.path.trim(),
+    headers: rowsToObject(form.headers),
+    query: rowsToObject(form.query),
+    body_type: form.body_type,
+    body,
+    assertions,
+    extractors,
+  }
+  saving.value = true
+  try {
+    let id = props.interfaceId || ''
+    if (isEdit.value && id) {
+      store.updateInterface(id, payload)
+    } else {
+      const created = store.createInterface(payload)
+      id = created.id
+    }
+    await store.saveNow()
+    ElMessage.success(isEdit.value ? '接口已保存' : '接口已创建')
+    emit('saved', id)
+    emit('update:modelValue', false)
+  } catch {
+    // axios interceptor already shows error
+  } finally {
+    saving.value = false
+  }
+}
+
+async function removeInterface() {
+  if (!props.interfaceId) return
+  try {
+    await ElMessageBox.confirm('删除后不可恢复；被用例节点引用的接口需先解除引用。确定删除该接口吗？', '删除接口', {
+      type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消',
+    })
+  } catch {
+    return
+  }
+  const res = store.deleteInterface(props.interfaceId)
+  if (!res.ok) {
+    ElMessage.warning(res.reason || '接口正在被引用，无法删除')
+    return
+  }
+  try {
+    await store.saveNow()
+  } catch {
+    // ignored
+  }
+  ElMessage.success('接口已删除')
+  emit('update:modelValue', false)
+}
+</script>
+
+<style scoped>
+.iface-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: -4px 0 14px;
+  padding: 9px 12px;
+  border-radius: 9px;
+  background: #f8fafc;
+  border: 1px solid #eef2f7;
+  flex-wrap: wrap;
+}
+html.dark .iface-top { background: #141e30; border-color: #263247; }
+.iface-top-left {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  color: var(--qa-muted);
+  flex: 1;
+  min-width: 280px;
+}
+.iface-top-right { display: flex; align-items: center; gap: 8px; }
+.form-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 18px;
+}
+.form-grid .span-2 { grid-column: span 2; }
+.form-grid :deep(.el-form-item) { margin-bottom: 14px; }
+.field-hint { font-size: 11.5px; line-height: 1.45; color: var(--qa-muted); margin-top: 3px; }
+.iface-tabs { margin-top: 2px; }
+.form-section { padding: 12px 0 6px; border-bottom: 1px dashed var(--qa-border); }
+.form-section:last-child { border-bottom: 0; }
+.section-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.kv-row { display: flex; align-items: center; gap: 8px; margin-bottom: 7px; }
+.kv-row .el-input { flex: 1; min-width: 0; }
+.kv-empty { font-size: 12px; color: var(--qa-muted); padding: 5px 2px 9px; }
+.assertion-row { display: flex; align-items: center; gap: 7px; margin-bottom: 7px; flex-wrap: wrap; }
+.assertion-row .el-input { min-width: 0; }
+.body-type-line { display: flex; align-items: center; gap: 8px; }
+.v3-mono-input :deep(textarea) { font-family: 'JetBrains Mono', Consolas, Monaco, monospace; font-size: 12px; line-height: 1.55; }
+.doc-preview { border: 1px solid var(--qa-border); border-radius: 10px; padding: 16px; background: var(--qa-surface-subtle); }
+.doc-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.doc-path { color: var(--qa-text); word-break: break-all; }
+.doc-preview h4 { margin: 0 0 10px; font-size: 15px; color: var(--qa-text); }
+.doc-body { margin: 0; white-space: pre-wrap; word-break: break-word; font-family: inherit; font-size: 13px; line-height: 1.7; color: var(--qa-text); }
+.doc-meta { display: flex; gap: 14px; font-size: 12px; color: var(--qa-muted); margin-top: 12px; }
+.dialog-footer { display: flex; align-items: center; gap: 8px; }
+.footer-grow { flex: 1; }
+</style>
