@@ -1,7 +1,7 @@
 import type {V3Case} from '@/stores/v3Workspace'
 
 export function capturePlan(flow?: V3Case['orchestration']){
- const nodes=(flow?.nodes||[]).filter(n=>!n.part||!n.disabled).map(n=>n.config?.lookup?{...n,part:undefined}:n), edges=flow?.edges||[]
+ const nodes=(flow?.nodes||[]).filter(n=>!n.part||!n.disabled).map(n=>n.config?.lookup||/^log[A-Z]/.test(n.part||'')?{...n,part:undefined}:n), edges=flow?.edges||[]
  const apis=nodes.filter(n=>!n.part&&!n.disabled)
  const ids=new Set(apis.map(n=>n.id))
  const starts:string[]=[], stops:string[]=[]

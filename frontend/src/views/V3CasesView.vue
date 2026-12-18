@@ -2270,15 +2270,15 @@ html.dark .pager-card :deep(.el-pagination.is-background .btn-next:not(:disabled
 /* Only the cards scroll. The footer follows a short list and remains visible for a long one. */
 .v3-cases-page{height:100%;min-height:0;padding:0;display:flex;flex-direction:column;overflow:hidden}
 .page-head,.stat-strip,.scope-line,.case-results .pager-card,.module-scope{flex:none}
-.v3-cases-page .case-browser{flex:1;min-height:0;align-items:stretch}
+.v3-cases-page .case-browser{flex:0 1 auto;min-height:0;align-items:stretch}
 .case-browser .case-results{align-self:stretch;min-height:0;overflow:hidden}
 .case-results .case-list{flex:0 1 auto;min-height:0;padding:0 4px 0 0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;outline-offset:-2px}
 .case-list .case-card{flex:none}
 .case-results .case-list+.pager-card{margin-top:14px}
-.case-browser .filter-card{min-height:0;max-height:100%;position:relative;top:auto;overflow:auto;overscroll-behavior:contain;align-self:flex-start}
+.case-browser .filter-card{min-height:0;max-height:100%;position:relative;top:auto;overflow:auto;overscroll-behavior:contain;align-self:stretch}
 .case-browser .filter-card .filter-left{flex:1 1 auto;min-height:0}
 .filter-left>:not(.business){flex:none}
-.filter-card :deep(.business){min-height:94px;display:flex;flex-direction:column}
+.filter-card :deep(.business){flex:1 1 auto;min-height:94px;display:flex;flex-direction:column}
 .filter-card :deep(.business .tree-scroll){min-height:60px;overflow:auto;overscroll-behavior:contain;max-height:none}
 .filter-card :deep(.branch.root),.filter-card :deep(.owner){flex:none}
 .state-card,.skeleton-panel{overflow:auto;overscroll-behavior:contain}

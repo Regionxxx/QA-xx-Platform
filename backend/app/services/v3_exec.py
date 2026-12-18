@@ -1316,6 +1316,10 @@ async def run_orchestration(
         interfaces_by_id = {i["id"]: i for i in interfaces}
         graph = _build_run_graph(project_flow(case), interfaces_by_id, scope=scope)
         collector.scope = scoped_nodes(graph)
+        from app.services.v3_journal import prepare, condition, collect
+        from datetime import timedelta
+        ctx = case.get("_journal")
+        pairs = prepare(graph, ctx, env_display_name, capture)
         mock_nodes = {}
         for node in graph["runnable"]:
             if (node.get("lookup") or {}).get("source","").startswith("db:"):
@@ -1385,9 +1389,41 @@ async def run_orchestration(
             running: Dict[asyncio.Task, str] = {}
             node_by_id = graph["node_by_id"]
 
+            windows = {}
+
+            async def journal(node, forced=False):
+                key, kind = node["id"], node["journal"]
+                cfg = node.get("config") or {}
+                res = _skip_result(node, None, "")
+                res.update(attempt_count=1,op_name=cfg.get("name",kind))
+                try:
+                    term = "" if forced else condition(cfg,resolved,outputs_by_alias,case.get("_inputs",{}).get(key,{}))
+                    if kind == "logOpen":
+                        windows[pairs[key]] = (cfg,datetime.now(timezone.utc),term)
+                        values = {"opened":True}
+                    else:
+                        if kind == "logRead":
+                            source, start, first = cfg, datetime.now(timezone.utc)-timedelta(seconds=60), ""
+                        else:
+                            source, start, first = windows[key]
+                        values = await collect(ctx,source,[v for v in (first,term) if v],start,
+                            "异常收尾" if forced else "正常结束",row_index,node["alias"],trace_id)
+                        windows.pop(key,None)
+                        collector.emit("info","node",f"采集已关闭 · {values['collection']} · 命中 {values['count']} 条",
+                                       node_id=key,alias=node["alias"])
+                    outputs_by_alias[node["alias"]] = values
+                    res.update(status="passed",extracted_vars=values,response={"json":values})
+                    if forced or (cfg.get("requireHit") and (not values.get("count") or values.get("collection") in ("失败","部分采集","未采集"))):
+                        res.update(status="failed",reason="异常收尾" if forced else "日志断言未满足")
+                except (KeyError, TypeError, ValueError):
+                    res.update(status="failed",reason="日志条件无效，检查本行上游字段")
+                return res
+
             async def run_node(nid: str) -> Dict[str, Any]:
                 node = node_by_id[nid]
                 iface = graph["ifaces"].get(node.get("interface_id"))
+                if node.get("journal"):
+                    return await journal(node)
                 if node.get("lookup"):
                     res = _skip_result(node, None, "")
                     res.update(attempt_count=1, op_name=node["config"]["name"])
@@ -1465,6 +1501,9 @@ async def run_orchestration(
                     task.cancel()
                 if running:
                     await asyncio.gather(*running, return_exceptions=True)
+
+            for key in list(windows):
+                results_by_node[key] = await journal(node_by_id[key], True)
 
             # Nodes skipped by disabled upstream / isolated scope / disabled node itself
             for n in graph["disabled_in_scope"]:
@@ -1603,7 +1642,7 @@ async def run_orchestration(
                 "stop_trial_failed": stopped_after_trial,
             },
         )
-        sample_nodes = [n for n in graph["runnable"] if (n.get("lookup") or {}).get("source") in ("users","orders","resources")]
+        sample_nodes = [n for n in graph["runnable"] if n.get("sample") or (n.get("lookup") or {}).get("source") in ("users","orders","resources")]
         run_meta = {
             "trace_id": trace_id,
             "actor_id": actor_id,

@@ -191,6 +191,7 @@ export const useV3WorkspaceStore = defineStore('v3Workspace', {
     activeRunRowIndex: 0,
     debugResults: {} as Record<string, any>,
     lastDebugNodeId: null as string | null,
+    journalKey:'',
     running: false,
     runningMode: '' as string,
     debuggingNodeId: null as string | null,
@@ -695,9 +696,10 @@ export const useV3WorkspaceStore = defineStore('v3Workspace', {
       const c = this.activeCase
       if (!c) return { ok: false, reason: '没有活动用例' }
       const sourceNode=this.findNode(source), targetNode=this.findNode(target)
-      const tool=sourceNode?.part&&!sourceNode.config?.lookup?sourceNode:targetNode?.part&&!targetNode.config?.lookup?targetNode:null
+      const diagnostic=(n?:V3Node|null)=>n?.part&&!n.config?.lookup&&!/^log[A-Z]/.test(n.part)
+      const tool=diagnostic(sourceNode)?sourceNode:diagnostic(targetNode)?targetNode:null
       if(tool){
-        if(sourceNode?.part&&!sourceNode.config?.lookup && targetNode?.part&&!targetNode.config?.lookup)return {ok:false,reason:'请连接到接口节点'}
+        if(diagnostic(sourceNode)&&diagnostic(targetNode))return {ok:false,reason:'请连接到接口节点'}
         if((tool.part==='stop') !== (tool.id===target))return {ok:false,reason:'从开始或排查组件连向接口，从接口连向结束采集'}
         if(c.orchestration.edges.some(e=>e.source===tool.id||e.target===tool.id))return {ok:false,reason:'先断开该组件的原连线'}
       }
@@ -926,6 +928,7 @@ export const useV3WorkspaceStore = defineStore('v3Workspace', {
       if (!this.envId) throw new Error('当前项目没有可用测试环境，请先配置环境')
       this.running = true
       this.runningMode = mode
+      this.journalKey=c.orchestration.nodes.some(n=>!n.disabled&&/^log[A-Z]/.test(n.part||''))?crypto.randomUUID():''
       try {
         await this.saveNow()
         const payload: any = {
@@ -933,7 +936,7 @@ export const useV3WorkspaceStore = defineStore('v3Workspace', {
           mode,
           first_row_trial: opts.firstRowTrial !== false,
           scope: opts.scope || 'all',
-          write_back: true, inputs:opts.inputs||{},
+          write_back: true, inputs:opts.inputs||{},journal_key:this.journalKey,
           capture_logs: this.logCaptureEnabled,
         }
         if (mode === 'single') payload.row_id = opts.rowId || this.selectedRowId || this.selectedRow?.id || null
@@ -949,6 +952,7 @@ export const useV3WorkspaceStore = defineStore('v3Workspace', {
         return run
       } finally {
         this.running = false
+        this.journalKey=''
         this.runningMode = ''
       }
     },

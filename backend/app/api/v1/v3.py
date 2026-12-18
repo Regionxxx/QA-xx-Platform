@@ -67,6 +67,7 @@ class RunRequest(BaseModel):
     write_back: bool = True
     capture_logs: bool = True
     selection: Optional[List[str]] = None
+    journal_key: Optional[str] = Field(default=None,max_length=64)
     inputs: Dict[str, Dict[str, str]] = Field(default_factory=dict)
 
 
@@ -502,6 +503,7 @@ async def run_v3_case(
     case = copy.deepcopy(case)
     case["_inputs"] = body.inputs
     case["_catalogs"] = {}
+    case["_journal"] = None
     if body.selection is not None:
         selected = set(body.selection)
         flow = case["orchestration"]
@@ -517,6 +519,12 @@ async def run_v3_case(
         from app.services.v3_lookup import catalogs
         await access(project_id, current_user, db)
         case["_catalogs"] = catalogs(project_id, env.name, current_user.username)
+    from app.services.v3_journal import KINDS, active
+    if any(n.get("part") in KINDS and not n.get("disabled") for n in case["orchestration"]["nodes"]):
+        from app.api.v1.records import access, sources, LogSnapshot
+        await access(project_id, current_user, db)
+        case["_journal"] = dict(pid=project_id, env=env.name, sources=sources(project_id,env.name,current_user),
+                                remaining=2*1024*1024, snapshots={})
     scope = body.scope if body.scope in ("all", "main") else "all"
     trace_id = f"v3-{uuid.uuid4().hex[:12]}"
     runtime_meta = {
@@ -528,6 +536,11 @@ async def run_v3_case(
         "base_url": env.base_url,
         "mode": body.mode,
     }
+    control = (project_id,current_user.id,body.journal_key)
+    if body.journal_key and case["_journal"]:
+        if control in active:
+            raise HTTPException(409,"运行已存在")
+        active[control] = case["_journal"]
     capture_logs = bool(body.capture_logs)
     try:
         result = await run_orchestration(
@@ -550,10 +563,15 @@ async def run_v3_case(
     except Exception as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"运行失败：{exc}") from exc
 
+    finally:
+        if body.journal_key and case["_journal"]:
+            active.pop(control,None)
+
     if body.selection is not None:
         return ok({"summary": result["summary"], "rows": [
             [{k: n.get(k) for k in ("alias", "status", "reason", "extracted_vars")} for n in r["node_results"]]
             for r in result["row_results"]]})
+    journal_ctx = case["_journal"]
     case = next(c for c in payload["cases"] if str(c["id"]) == str(case_id))
     execution_logs = result.get("execution_logs") or []
     run_meta = result.get("run_meta") if isinstance(result.get("run_meta"), dict) else {}
@@ -614,6 +632,10 @@ async def run_v3_case(
     )
     db.add(run)
     await db.flush()
+
+    if journal_ctx:
+        for uid, info in journal_ctx["snapshots"].items():
+            db.add(LogSnapshot(id=uid,project=project_id,run_id=run.id,info=info))
 
     # Simulated runs remain available as evidence, never as real completion events.
     if run_meta.get("mock_scenes"):

@@ -1,5 +1,6 @@
 <template>
-  <section class="v3-data-panel" :class="'state-' + panelState">
+  <section ref="panel" class="v3-data-panel" :class="'state-' + panelState" :style="panelState==='custom'?{height:custom+'px',transition:'none'}:{}">
+    <div class="grip" role="separator" tabindex="0" aria-label="调整底部面板高度" title="上下拖动调整高度 · 双击半屏" @dblclick="setPanelState('half')" @keydown.up.prevent="resizeBy(20)" @keydown.down.prevent="resizeBy(-20)" @pointerdown.stop.prevent="startResize" @pointermove="dragResize" @lostpointercapture="origin=null"/>
     <div class="dp-head">
       <el-tag v-if="latestRun?.run_meta?.mock_scenes?.length" type="warning" size="small" :title="JSON.stringify(latestRun.run_meta.mock_scenes)">Mock · 不计真实通过</el-tag>
       <div class="dp-tabs">
@@ -269,6 +270,7 @@
 
       <!-- EXECUTION LOG TAB -->
       <div v-else class="dp-exec">
+        <Journal v-if="latestRun" :key="latestRun.id" :run="latestRun"/>
         <template v-if="!latestRun">
           <div class="dp-empty">
             <el-icon :size="28"><List /></el-icon>
@@ -672,6 +674,7 @@ import {
   caseStatusText, formatDateTime, formatMs, statusClass, statusLabel,
 } from '@/utils/v3'
 import { api } from '@/api/client'
+import Journal from './Journal.vue'
 import V3LogCaptureSwitch from '@/components/v3/V3LogCaptureSwitch.vue'
 import V3FailureReportDialog from '@/components/v3/V3FailureReportDialog.vue'
 import type { DefectItem } from '@/stores/v2Workspace'
@@ -692,7 +695,23 @@ const store = useV3WorkspaceStore()
 const appStore = useAppStore()
 const router = useRouter()
 
-const panelState = ref<'collapsed' | 'half' | 'full'>('collapsed')
+const panelState = ref<'collapsed' | 'half' | 'full'|'custom'>('collapsed')
+const panel=ref<HTMLElement>()
+const custom=ref(Number(localStorage.getItem('qa.panelHeight'))||0)
+const origin=ref<{y:number,h:number}|null>(null)
+function startResize(e:PointerEvent){
+ if(e.button!==0)return
+ const handle=e.currentTarget as HTMLElement
+ handle.setPointerCapture(e.pointerId)
+ origin.value={y:e.clientY,h:panel.value!.offsetHeight}
+}
+function size(h:number){
+ custom.value=Math.max(110,Math.min(h,(panel.value?.parentElement?.clientHeight||innerHeight)-130))
+ panelState.value='custom'
+ localStorage.setItem('qa.panelHeight',String(custom.value))
+}
+function dragResize(e:PointerEvent){if(origin.value&&e.buttons)size(origin.value.h+origin.value.y-e.clientY)}
+function resizeBy(n:number){size(panel.value!.offsetHeight+n)}
 const activeTab = ref<'data' | 'log' | 'exec'>('data')
 const batchTrial = ref(true)
 const showSourceData = ref(false)
@@ -1145,13 +1164,13 @@ watch(
 )
 
 function ensureExpanded() {
-  if (panelState.value === 'collapsed') panelState.value = 'half'
+  if (panelState.value === 'collapsed') panelState.value = custom.value?'custom':'half'
 }
 function setPanelState(s: 'collapsed' | 'half' | 'full') {
   panelState.value = s
 }
 function togglePanel() {
-  panelState.value = panelState.value === 'collapsed' ? 'half' : 'collapsed'
+  panelState.value = panelState.value === 'collapsed' ? (custom.value?'custom':'half') : 'collapsed'
 }
 function switchMode(mode: 'static' | 'dynamic') {
   if ((activeCase.value?.dataset?.mode || 'static') === mode) return
@@ -1503,6 +1522,10 @@ function doImport() {
   min-height: 42px;
 }
 .v3-data-panel.state-collapsed { height: 42px; }
+.v3-data-panel:not(.state-collapsed){max-height:calc(100% - 110px)}
+.grip{position:absolute;z-index:4;top:-6px;left:0;right:0;height:12px;cursor:ns-resize;touch-action:none;display:grid;place-items:center}
+.grip:before{content:"";width:68px;height:4px;border-radius:6px;background:var(--el-border-color-darker)}
+.grip:hover:before,.grip:focus:before{background:var(--el-color-primary)}
 .v3-data-panel.state-half { height: 318px; }
 .v3-data-panel.state-full { height: 62vh; }
 .dp-head {

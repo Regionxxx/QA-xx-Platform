@@ -495,6 +495,10 @@ const variableChips = computed(() => {
   Object.keys(env?.variables || {}).forEach((k) => chips.push({ token: `{{env.${k}}}`, label: `env.${k}`, group: '环境' }))
   ;(store.activeCase?.orchestration?.nodes || []).forEach((n) => {
     if (!node.value || n.id === node.value.id) return
+    if(n.part==='logRead'||n.part==='logClose')for(const field of ['count','closed','collection','receipt']){
+      const label='nodes.'+n.alias+'.'+field
+      chips.push({token:'{{'+label+'}}',label,group:'上游'})
+    }
     const i = store.interfacesById[n.interface_id]
     ;(i?.extractors || []).forEach((ex: any) => {
       if (ex?.name) chips.push({ token: `{{nodes.${n.alias}.${ex.name}}}`, label: `nodes.${n.alias}.${ex.name}`, group: '上游' })

@@ -14,6 +14,7 @@
   </div>
   <p v-if="error">{{error}}</p>
   <template v-if="run">
+   <Journal :key="run.id" :run="run" :initial-row="meta.row_index"/>
    <div v-if="graph">
     <p v-if="!topology">此运行未保存历史编排，请参照原始证据。</p>
     <template v-else>
@@ -38,6 +39,7 @@
 <script setup lang="ts">
 import {computed,ref,watch} from 'vue'
 import {ElMessage} from 'element-plus'
+import Journal from './Journal.vue'
 import {api} from '@/api/client'
 import {useAppStore} from '@/stores/app'
 import type {EvidenceSnapshot} from '@/stores/v2Workspace'

@@ -1,13 +1,14 @@
 <template>
  <section class="parts">
   <strong>公共组件</strong>
-  <el-button v-if="editable" class="demo-new" type="primary" plain @click="createSample">新建「线索查订单」示例用例</el-button>
+  <el-button v-if="editable" class="demo-new" type="primary" plain @click="createSample(false)">新建「线索查订单」示例用例</el-button>
+  <el-button v-if="editable" class="demo-new" style="margin-left:0" plain @click="createSample(true)">新建「订单日志核对」示例</el-button>
   <PartEditor compact @add="(id:string)=>emit('add',id)"/>
   <p>拖到画布自由摆放，再从右侧端口连线。点击 ＋ 也可添加。</p>
   <div class="palette">
    <button v-for="(label,k) in parts" :key="k" :disabled="!editable" :draggable="editable"
     @dragstart="$event.dataTransfer?.setData('application/x-v3-part',String(k))" @click="emit('add',String(k))">
-    <span>{{['start','stop'].includes(String(k))?'范围':'排查'}}</span>{{label}}<b>＋</b>
+    <span>{{/^log[A-Z]/.test(String(k))?'日志':['start','stop'].includes(String(k))?'范围':'排查'}}</span>{{label}}<b>＋</b>
    </button>
   </div>
   <p>单次查找可独立运行，也可连到下游传值。区间采集请成对设置开始和结束。</p>
@@ -47,7 +48,7 @@ import {useV3WorkspaceStore} from '@/stores/v3Workspace'
 import {useAppStore} from '@/stores/app'
 import {maskSensitiveValue} from '@/utils/v3Evidence'
 import {parts} from '@/utils/nodeParts'
-import {api} from '@/api/client'
+import {api,http} from '@/api/client'
 import PartEditor from './PartEditor.vue'
 
 const store=useV3WorkspaceStore(),app=useAppStore()
@@ -56,13 +57,19 @@ defineProps<{problem?:string}>()
 const emit=defineEmits<{(e:'add',kind:string,target?:string):void}>()
 const nodes=computed(()=>store.activeCase?.orchestration.nodes||[])
 const edges=computed(()=>store.activeCase?.orchestration.edges||[])
-async function createSample(){
+async function createSample(journal=false){
+ if(journal){
+ const env=store.envs.find(e=>e.id===store.envId)?.name
+ if(env!=='LOCAL')return ElMessage.warning('演示请切换到 LOCAL')
+ const {data}=await http.get('/projects/'+store.projectId+'/v34/sources',{params:{env}})
+ if(!data.some((x:any)=>x.name==='Docker-A'&&x.sample))return ElMessage.warning('此环境未配置隔离样例')
+ }
  try{await ElMessageBox.confirm('在当前项目新增一条独立用例，使用合成用户和订单，不调用外部接口。','新建示例用例')}catch{return}
  const c=store.createCase({
-  title:'线索查订单 · 会员与支付状态',
+  title:journal?'订单日志核对 · 两行隔离':'线索查订单 · 会员与支付状态',
   description:'用手机尾号和昵称片段识别用户，再用用户编号查订单。两组数据均为合成样例。',
   precondition:'仅使用本地合成数据，无需外部服务。',
-  steps:'打开查找会员节点，试查尾号 1234 和昵称片段。框选两节点后运行选中。',
+  steps:journal?'批量运行后，在执行日志中按订单号核验来源日志。':'打开查找会员节点，试查尾号 1234 和昵称片段。框选两节点后运行选中。',
   expected:'青禾对应订单 O501，小青对应 O502。'
  })
  const id=crypto.randomUUID(),target=crypto.randomUUID()
@@ -80,12 +87,19 @@ async function createSample(){
   ],edges:[{id:crypto.randomUUID(),source:id,target}]
  }
  c.dataset.rows=['青禾','小青'].map(nickname=>({id:crypto.randomUUID(),enabled:true,label:nickname,values:{nickname,suffix:'1234'}}))
+ if(journal){
+ const g=c.orchestration
+ g.nodes[1].x=500
+ g.nodes.push({...base,id:'begin',alias:'begin',x:260,part:'logOpen',config:{name:'开始日志采集',kind:'logOpen',names:['Docker-A'],env:'LOCAL',sampleOnly:true}},
+ {...base,id:'finish',alias:'finish',x:740,part:'logClose',config:{name:'结束日志采集',kind:'logClose',names:[],logRef:'findOrder.orderId',requireHit:true}})
+ g.edges=[id,'begin',target].map((source,i)=>({id:crypto.randomUUID(),source,target:['begin',target,'finish'][i]}))
+ }
  store.resetRowSelection()
- store.selectedNodeIds=[id,target]
+ store.selectedNodeIds=journal?[]:[id,target]
  store.setInspectorOpen(false)
  store.touch()
  await store.saveNow()
- ElMessage.success('已选中两个数据节点，点击「运行选中」查看结果')
+ ElMessage.success(journal?'请批量运行，在执行日志内核对两行订单':'已选中两个数据节点，点击「运行选中」查看结果')
 }
 const legacy=computed(()=>nodes.value.filter(n=>n.components?.length))
 const node=computed(()=>{

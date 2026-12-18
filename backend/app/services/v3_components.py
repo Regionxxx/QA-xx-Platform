@@ -74,7 +74,7 @@ async def simulate(scene):
             "duration_ms": scene["delay"]}
 
 
-PARTS = {"start", "stop", "logs", "analysis", "query", "extract"}
+PARTS = {"logRead", "logOpen", "logClose", "start", "stop", "logs", "analysis", "query", "extract"}
 
 
 def project_flow(case):
@@ -84,9 +84,20 @@ def project_flow(case):
     def executable(n):
         return n.get("part") in ("start", "query", "extract") and (n.get("config") or {}).get("lookup")
 
-    removed = {n["id"] for n in nodes if n.get("part") and n.get("disabled") and not executable(n)}
-    nodes = [dict(n, interface_id="", lookup=n["config"]["lookup"], part=None) if executable(n) else {k:v for k,v in n.items() if k!="lookup"}
-             for n in nodes if n["id"] not in removed]
+    from app.services.v3_journal import KINDS
+    removed = set()
+    compiled = []
+    for raw in nodes:
+        n = {k:v for k,v in raw.items() if k not in ("lookup","journal","sample")}
+        if n.get("part") in KINDS:
+            n.update(journal=n["part"], part=None, interface_id="")
+        elif executable(n):
+            n.update(lookup=n["config"]["lookup"], part=None, interface_id="")
+        elif n.get("part") and n.get("disabled"):
+            removed.add(n["id"])
+            continue
+        compiled.append(n)
+    nodes = compiled
     edges = [e for e in flow.get("edges", []) if e["source"] not in removed and e["target"] not in removed]
     flow = dict(flow, nodes=nodes, edges=edges)
     case = dict(case, orchestration=flow)

@@ -19,6 +19,25 @@
      <el-form-item v-if="!node" label="组件类型"><el-select v-model="form.kind" :disabled="!!node||!!form.id"><el-option v-for="(label,key) in parts" :label="label" :value="key"/></el-select></el-form-item>
      <el-form-item v-if="!node||form.note" label="用途"><el-input v-model="form.note" type="textarea" maxlength="300"/></el-form-item>
      <fieldset :disabled="!write" style="border:none;margin:0;padding:0;min-width:0">
+      <template v-if="/^log[A-Z]/.test(form.kind)">
+       <el-form-item v-if="form.kind!=='logClose'" :label="'日志来源 · '+env">
+        <el-select multiple clearable v-model="form.names" placeholder="选择已授权来源" @change="form.env=env">
+         <el-option v-for="s in sources" :label="s.name+(s.sample?' · 样例':'')" :value="s.name"/>
+        </el-select>
+       </el-form-item>
+       <p v-else>沿连线自动配对开始节点。结束时读取选定来源，关闭采集并保存回执。</p>
+       <el-form-item label="本次运行 · 匹配字段">
+        <el-select v-model="form.logRef" clearable filterable allow-create placeholder="上游别名.输出名 或 data.字段">
+         <el-option label="每次运行时手动输入" value="$input"/>
+         <el-option v-for="key in upstream" :key="key" :label="key" :value="key"/>
+        </el-select>
+       </el-form-item>
+       <p>只使用当前行。留空时可在执行日志内人工检索。单次查询回看最近 60 秒。</p>
+       <template v-if="form.kind!=='logOpen'">
+        <el-checkbox v-model="form.requireHit">要求成功读取且至少命中一条</el-checkbox>
+        <p>下游可用 {{node?.alias}}.count / closed / collection / receipt</p>
+       </template>
+      </template>
       <LookupEditor @pick="(values:any)=>node&&emit('pick',node.id,values)" :key="env" :env="env" v-if="['start','query','extract'].includes(form.kind)" :form="form" :node="node"/>
       <template v-if="form.kind==='stop'">
        <p>连接区间末端，汇总同一数据行的节点与结论。中止或失败时自动停止。</p>
@@ -36,6 +55,7 @@
       </template>
       </fieldset>
       <template v-if="form.kind==='logs'||(form.kind==='query'&&!form.lookup)">
+      <el-button v-if="node?.part==='logs'" @click="upgrade">预览转换为可执行查询</el-button>
       <el-form-item :label="'日志来源 · '+env">
        <el-select multiple clearable v-model="form.names" placeholder="选择要读取的来源" @change="form.env=env;result=''">
         <el-option v-for="s in sources" :label="s.name+(s.sample?' · 隔离样例':' · '+s.kind)" :value="s.name"/>
@@ -124,8 +144,30 @@ watch([env,base],async()=>{
  if(write.value&&name){const response=await http.get(key,{params:{env:name}})
  if(name===env.value&&key===base.value)sources.value=response.data}
 },{immediate:true})
+const upstream=computed(()=>{
+ const graph=store.activeCase?.orchestration, ids=new Set([props.node?.id])
+ for(const _ of graph?.nodes||[])for(const edge of graph?.edges||[])if(ids.has(edge.target))ids.add(edge.source)
+ return [...store.dataFields.map(k=>'data.'+k),...(graph?.nodes||[]).filter(n=>ids.has(n.id)&&n.id!==props.node?.id&&!n.disabled).flatMap(n=>{
+ const fields=n.config?.lookup?.maps||n.overrides?.extractors||store.interfacesById[n.interface_id]?.extractors||[]
+ return fields.map((x:any)=>n.alias+'.'+x.name)
+ })]
+})
 const logVars=computed(()=>Object.fromEntries(runNodes.value.flatMap((n:any)=>Object.entries(n.extracted_vars||{}).map(([k,val])=>[n.alias+'.'+k,val]))))
 watch(()=>store.activeRunRowIndex,()=>result.value='')
+async function upgrade(){
+ const n=props.node,g=store.activeCase?.orchestration
+ if(!n||!g||!write.value)return
+ const edge=g.edges.find(e=>e.source===n.id)
+ const parent=g.nodes.find(v=>v.id===edge?.target)
+ try{
+ await ElMessageBox.confirm((parent?parent.alias+' → ':'')+'查询日志 · 将历史关联转换为执行依赖。请重新选取授权来源和匹配字段，旧试查参数不带入。','转换预览')
+ }catch{return}
+ if(n.id!==store.activeNode?.id||!write.value)return
+ if(edge&&parent){edge.source=parent.id;edge.target=n.id}
+ const config={name:'查询日志',kind:'logRead',env:env.value,names:[]}
+ store.updateNode(n.id,{part:'logRead',config})
+ edit(config)
+}
 async function preview(){
  const snapshot=JSON.stringify(form.value)
  result.value=''
