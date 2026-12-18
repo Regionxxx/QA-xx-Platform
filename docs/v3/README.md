@@ -41,3 +41,11 @@
 5. **部署回退**　选择兼容的前后端构建和配置，先在数据库副本核验兼容性。确需恢复旧库时，先备份当前库并评估新增用例、执行记录和缺陷的保留方式。回退后复核登录、工作区、典型用例和历史缺陷。代码撤销不会自动恢复数据库，也不会从历史中抹去误传内容。
 
 参考 [GitHub 撤销合并请求](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/reverting-a-pull-request) 和 [Git revert](https://git-scm.com/docs/git-revert)。
+
+## V3.6 评审入口（待确认）
+
+[第七轮变更报告](v3.6/01-change-review.md) · [原始意见](v3.1/00-feedback-and-ideas.md#feedback-36) · [V3.5 验证基线](v3.5/README.md)
+
+## V3.6 本地体验
+
+[操作与验证记录](v3.6/README.md) · 本轮已确认开发，前面的评审入口保留初始方案。实际范围以验证记录为准。
