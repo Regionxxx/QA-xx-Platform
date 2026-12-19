@@ -7,6 +7,7 @@ import time
 import httpx
 
 from engine.api_runner.context import extract_jsonpath
+from app.services.http_xml import namespaces
 
 
 STREAM_TYPES = {
@@ -17,10 +18,12 @@ STREAM_TYPES = {
 
 def validate_options(opts, method, mock):
     mode = opts.get("mode", "auto")
-    if mode not in ("auto", "file", "graphql", *STREAM_TYPES):
+    if mode not in ("auto", "file", "graphql", "xml", "soap", *STREAM_TYPES):
         raise ValueError("响应处理方式无效")
     if opts.get("poll_path") and mode != "auto":
         raise ValueError("状态轮询仅支持普通 JSON 响应")
+    if mode in ("xml", "soap"):
+        namespaces(opts)
     if mode == "graphql":
         policy = opts.get("error_policy", "strict")
         if policy not in ("strict", "partial", "expected"):

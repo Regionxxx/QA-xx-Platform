@@ -20,6 +20,8 @@ from sqlalchemy import text
 from app.core.database import AsyncSessionLocal
 from urllib.parse import quote
 from app.services.http_transfer import exchange as _do_http_request
+from app.services.http_xml import lookup as xml_lookup, xml_error
+from app.services.http_session import RowSessions, validate_session
 from app.services.http_protocols import graphql_error, validate_options
 from engine.api_runner.assertions import _compare
 from engine.api_runner.context import extract_jsonpath, render_template
@@ -144,6 +146,7 @@ def _is_log_secret_key(key: Any) -> bool:
 
 def _mask_log_text(text: Any) -> str:
     value = "" if text is None else str(text)
+    value = re.sub(r"(?is)(<[\w:.-]*(?:password|secret|token|authorization|cookie|api[_-]?key)[\w:.-]*\b[^>]*>)[^<]*", r"\1******", value)
     value = _BEARER_LOG_RE.sub(r"\1 ******", value)
     value = _KV_LOG_SECRET_RE.sub(r"\1******", value)
     return value
@@ -753,6 +756,8 @@ def _apply_extractors(
         elif source == "header":
             if expr.lower() in lower_headers:
                 found, value = True, lower_headers[expr.lower()]
+        elif source == "xpath":
+            found, value = xml_lookup(response, expr)
         elif source == "regex":
             m = re.search(expr, resp_text)
             if m:
@@ -817,6 +822,8 @@ async def _evaluate_assertions(
         elif a_type in ("size", "sha256", "filename", "mime"):
             actual = (response.get("transfer") or {}).get(a_type)
             exists = actual is not None
+        elif a_type == "xpath":
+            exists, actual = xml_lookup(response, expr)
         elif a_type == "jsonpath":
             exists, actual = extract_jsonpath(resp_json, expr)
         elif a_type == "sql":
@@ -949,6 +956,7 @@ async def _execute_node_once(
     *,
     collector: Optional["_RunLogCollector"] = None,
     scene: Optional[dict] = None,
+    sessions: Optional[RowSessions] = None,
 ) -> Dict[str, Any]:
     """Execute one node with configured delay + assertion polling retries."""
     cfg = effective_node_config(node, interface)
@@ -1006,6 +1014,8 @@ async def _execute_node_once(
             _assert_no_unresolved(render_value(cfg["path"], ctx), "请求路径")
         rendered = _render_config(cfg, ctx)
         validate_options(opts, rendered["method"], bool(scene))
+        profile = validate_session(opts, env)
+        sessions = sessions or RowSessions()
         safe_read = rendered["method"] in ("GET", "HEAD", "OPTIONS")
         if not safe_read:
             retry_count = 0
@@ -1067,9 +1077,11 @@ async def _execute_node_once(
                 else:
                     operation = _do_http_request(
                         rendered["method"], url, headers, rendered["query"], rendered["body"], rendered["body_type"],
-                        opts, getattr(env, "http_project", None)
+                        opts, getattr(env, "http_project", None), sessions, profile
                     )
                 response = await asyncio.wait_for(operation, timeout=budget)
+                if opts.get("mode") in ("xml", "soap"):
+                    response["transfer_error"] = xml_error(response, opts)
                 if opts.get("mode") == "graphql":
                     response["transfer_error"] = graphql_error(response, opts)
                 final_response = response
@@ -1381,6 +1393,7 @@ async def run_orchestration(
             if iface and iface.get("transfer"):
                 try:
                     cfg = effective_node_config(node, iface)
+                    validate_session(iface["transfer"], env)
                     validate_options(iface["transfer"], cfg["method"], node["id"] in mock_nodes)
                     _poll_options(iface["transfer"], cfg["method"])
                 except (ValueError, TypeError, AttributeError) as exc:
@@ -1443,6 +1456,7 @@ async def run_orchestration(
             running: Dict[asyncio.Task, str] = {}
             node_by_id = graph["node_by_id"]
 
+            sessions = RowSessions()
             windows = {}
 
             async def journal(node, forced=False):
@@ -1493,7 +1507,7 @@ async def run_orchestration(
                     return res
                 scene = mock_nodes.get(nid)
                 res = await _execute_node_once(node, iface, env, env_ctx, resolved, outputs_by_alias,
-                                               collector=collector, scene=scene)
+                                               collector=collector, scene=scene, sessions=sessions)
                 if scene:
                     res["mock"] = {k: scene[k] for k in ("id", "name", "version")}
                 if res["status"] == "passed":

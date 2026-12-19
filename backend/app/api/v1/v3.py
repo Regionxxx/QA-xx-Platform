@@ -42,6 +42,7 @@ from app.services.v3_triage import analyze_run_failures
 
 router = APIRouter(tags=["V3.0 Automation Workbench"])
 from app.api.v1.records import router as records_router
+from app.services.http_session import profiles
 router.include_router(records_router)
 
 PASSED_STATUSES = {"auto_passed", "manual_passed"}
@@ -472,10 +473,11 @@ async def debug_v3_interface(
     iface = next((i for i in payload.get("interfaces", []) if str(i.get("id")) == str(interface_id)), None)
     if not iface:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="接口不存在")
-    if iface.get("body_type") == "multipart":
+    if iface.get("body_type") == "multipart" or (iface.get("transfer") or {}).get("profile"):
         from app.api.v1.records import access
         await access(project_id, current_user, db)
         env.http_project = project_id
+        env.http_profiles = profiles(project_id, env.id)
     result = await debug_interface(iface, body.overrides or {}, env, body.data or {})
     passed = result.get("status") == "passed"
     last_debug = {
@@ -523,10 +525,12 @@ async def run_v3_case(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="mode 仅支持 single 或 batch")
     case = copy.deepcopy(case)
     used = {n.get("interface_id") for n in case["orchestration"]["nodes"]}
-    if any(i.get("id") in used and i.get("body_type") == "multipart" for i in payload.get("interfaces", [])):
+    if any(i.get("id") in used and (i.get("body_type") == "multipart" or (i.get("transfer") or {}).get("profile"))
+           for i in payload.get("interfaces", [])):
         from app.api.v1.records import access
         await access(project_id, current_user, db)
         env.http_project = project_id
+        env.http_profiles = profiles(project_id, env.id)
     case["_inputs"] = body.inputs
     case["_catalogs"] = {}
     case["_journal"] = None
@@ -773,6 +777,16 @@ async def mark_v3_case(
 # ---------------------------------------------------------------------------
 # Runs / report / db preview
 # ---------------------------------------------------------------------------
+
+
+@router.get("/projects/{project_id}/v3/http-profiles")
+async def list_http_profiles(project_id: int, env_id: int, db: AsyncSession = Depends(get_db),
+                             user: User = Depends(require_roles("admin", "sdet", "tester"))):
+    from app.api.v1.records import access
+    await access(project_id, user, db)
+    env = await _resolve_env(db, project_id, env_id)
+    return ok([dict(name=name, oauth=bool(item.get("token_url")), mtls=bool(item.get("cert_file")))
+               for name, item in profiles(project_id, env.id).items() if isinstance(item, dict)])
 
 
 @router.get("/projects/{project_id}/v3/cases/{case_id}/runs")

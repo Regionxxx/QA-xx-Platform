@@ -38,3 +38,5 @@ python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
 [原始评审](04-http-coverage-review.md) · [首轮功能与验证边界](06-http-workbench.md)。这些变更晚于 v4.0.0 标签。
 
 [第二轮 · GraphQL、SSE 与 NDJSON 配置和验收](07-http-protocols.md)
+
+[第三轮 · Cookie、OAuth2、mTLS 与 XML/SOAP](08-http-session-xml.md)

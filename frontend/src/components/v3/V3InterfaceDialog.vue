@@ -111,6 +111,29 @@
           </div>
         </el-tab-pane>
 
+        <el-tab-pane label="认证与会话" name="session">
+          <el-form label-width="116px">
+            <el-form-item label="自动 Cookie">
+              <el-switch :model-value="!!form.transfer.cookie_group" @change="(enabled:any) => form.transfer.cookie_group=enabled?'default':''" />
+              <span class="field-hint">　仅在本次运行的同一数据行、来源、认证配置和会话组内共享。</span>
+            </el-form-item>
+            <el-form-item v-if="form.transfer.cookie_group" label="会话组">
+              <el-input v-model.trim="form.transfer.cookie_group" maxlength="48" placeholder="如 buyer 或 reviewer" />
+              <div class="field-hint">将登录与后续请求连线，使用相同组名。不同账号请分组，单接口调试结束即清空。</div>
+            </el-form-item>
+            <el-form-item label="环境认证">
+              <el-select v-model="form.transfer.profile" clearable placeholder="不使用受管凭据" :loading="loadingProfiles">
+                <el-option v-for="p in profiles" :key="p.name" :value="p.name"
+                  :label="[p.name, p.oauth?'OAuth2':'', p.mtls?'mTLS':''].filter(Boolean).join(' · ')" />
+              </el-select>
+              <div class="field-hint">{{ profileHint }}</div>
+            </el-form-item>
+            <el-form-item label="使用说明">
+              <div class="field-hint">服务端按项目、环境和 HTTPS 来源管理客户端凭据和证书。接口只保存别名，切换环境后需有同名配置。使用 OAuth2 请移除手填 Authorization，自动 Cookie 请移除手填 Cookie。</div>
+            </el-form-item>
+          </el-form>
+        </el-tab-pane>
+
         <el-tab-pane label="传输与轮询" name="transfer">
           <el-form label-width="130px">
             <el-form-item label="单次超时 (ms)"><el-input-number v-model="form.transfer.timeout_ms" :min="100" :max="120000" /></el-form-item>
@@ -125,12 +148,24 @@
                 <el-radio-button label="graphql">GraphQL</el-radio-button>
                 <el-radio-button label="sse">SSE</el-radio-button>
                 <el-radio-button label="ndjson">NDJSON</el-radio-button>
+                <el-radio-button label="xml">XML</el-radio-button>
+                <el-radio-button label="soap">SOAP</el-radio-button>
               </el-radio-group>
             </el-form-item>
             <el-form-item v-if="form.transfer.mode==='file'" label="预期 MIME">
               <el-input v-model="form.transfer.mime" placeholder="如 application/pdf，空白表示不限定类型" />
               记录文件名、字节数和 SHA-256，不保存下载正文。空文件、HTML 和 JSON 将判失败。
             </el-form-item>
+            <template v-if="['xml','soap'].includes(form.transfer.mode)">
+              <el-form-item label="命名空间">
+                <el-input v-model="form.transfer.namespaces" type="textarea" :rows="3" placeholder="每行一组，如 m=urn:demo" />
+                <div class="field-hint">使用 Raw 请求体。XPath 从文档根开始，例如 .//m:Result 或 ./Item/@id，返回首个匹配值。</div>
+              </el-form-item>
+              <el-form-item v-if="form.transfer.mode==='soap'" label="SOAP Fault">
+                <el-checkbox v-model="form.transfer.expect_fault">必须返回 Fault</el-checkbox>
+                <div class="field-hint">已预置 soap 和 soap12 前缀。预期 HTTP 500 时另设状态码断言。SOAP 1.2 请指定 application/soap+xml 请求头。</div>
+              </el-form-item>
+            </template>
             <template v-if="form.transfer.mode==='graphql'">
               <el-form-item label="业务错误">
                 <el-radio-group v-model="form.transfer.error_policy">
@@ -191,6 +226,7 @@
               <el-select v-model="a.type" style="width: 138px" @change="onAssertionTypeChange(a)">
                 <el-option label="状态码" value="status_code" />
                 <el-option label="JSONPath" value="jsonpath" />
+                <el-option label="XPath" value="xpath" />
                 <el-option label="SQL 校验" value="sql" />
                 <el-option label="响应文本包含" value="body_contains" />
                 <el-option label="响应头" value="header" />
@@ -203,6 +239,7 @@
               <el-select v-model="a.operator" style="width: 104px">
                 <el-option v-for="op in operatorOptions" :key="op.value" :label="op.label" :value="op.value" />
               </el-select>
+              <el-input v-if="a.type === 'xpath'" v-model.trim="a.expr" placeholder="如 .//m:Result" style="width: 168px" />
               <el-input v-if="a.type === 'header'" v-model="a.expr" placeholder="响应头名称" style="width: 160px" />
               <el-input v-if="a.type === 'jsonpath'" v-model="a.expr" placeholder="JSONPath，如 $.data.status" style="width: 190px" />
               <el-input v-else-if="a.type === 'sql'" v-model="a.sql" placeholder="只读 SELECT，如 SELECT COUNT(*) AS cnt FROM ..." style="flex: 1; min-width: 220px" />
@@ -224,9 +261,10 @@
               <el-select v-model="ex.source" style="width: 110px">
                 <el-option label="JSONPath" value="json" />
                 <el-option label="响应头" value="header" />
+                <el-option label="XPath" value="xpath" />
                 <el-option label="正则" value="regex" />
               </el-select>
-              <el-input v-model="ex.expr" :placeholder="ex.source === 'json' ? '$.data.token' : ex.source === 'header' ? 'X-Trace-Id' : '正则表达式'" />
+              <el-input v-model="ex.expr" :placeholder="ex.source === 'json' ? '$.data.token' : ex.source === 'header' ? 'X-Trace-Id' : ex.source === 'xpath' ? './/m:Result' : '正则表达式'" />
               <el-button text type="danger" @click="form.extractors.splice(idx, 1)"><el-icon><Delete /></el-icon></el-button>
             </div>
             <div v-if="!form.extractors.length" class="kv-empty">未配置提取器；输出可在下游通过 nodes.节点别名.变量名 引用（Token 等敏感输出在证据中会脱敏）</div>
@@ -294,6 +332,29 @@ import MockScenes from './MockScenes.vue'
 const store = useV3WorkspaceStore()
 const isEdit = computed(() => Boolean(props.interfaceId && store.interfaces.some((i) => i.id === props.interfaceId)))
 const activeTab = ref('request')
+import { http } from '@/api/client'
+const profiles = ref<Array<{name:string; oauth:boolean; mtls:boolean}>>([])
+const loadingProfiles = ref(false)
+const profileHint = ref('')
+watch(() => [activeTab.value, store.projectId, store.envId, props.modelValue], async (_, __, invalidate) => {
+  if (activeTab.value !== 'session' || !props.modelValue) return
+  let stale = false
+  invalidate(() => { stale = true })
+  profiles.value = []
+  profileHint.value = ''
+  if (!store.envId) { profileHint.value = '请先选择环境'; return }
+  loadingProfiles.value = true
+  try {
+    const res = await http.get<any,any>('/projects/'+store.projectId+'/v3/http-profiles', { params:{env_id:store.envId} })
+    if (stale) return
+    profiles.value = res.data
+    profileHint.value = profiles.value.length ? '仅显示当前环境已授权的配置。' : '当前环境暂无受管凭据，可继续使用普通请求。'
+  } catch {
+    if (!stale) profileHint.value = '无法获取配置，请检查项目权限。'
+  } finally {
+    if (!stale) loadingProfiles.value = false
+  }
+})
 const templateKey = ref('')
 const saving = ref(false)
 const importVisible = ref(false)
@@ -302,6 +363,7 @@ const headerValuePlaceholder = 'Value，如 Bearer {{nodes.xxx.token}}'
 const bodyPlaceholder = '{\n  "phone": "{{data.phone}}"\n}'
 
 const defaults = () => ({ timeout_ms: 30000, mode: 'auto', encode_path: false, follow: false, mime: '',
+  namespaces: '', expect_fault: false, profile: '', cookie_group: '',
   error_policy: 'strict', error_codes: '', end_path: '', end_value: '', idle_ms: 5000, max_events: 50,
   poll_path: '', success: 'DONE', pending: 'PENDING,RUNNING', failure: 'FAILED', attempts: 5, interval_ms: 1000, deadline_ms: 30000 })
 const form = reactive<any>({
@@ -566,12 +628,12 @@ function buildAssertions(): any[] {
       type: a.type,
       operator: a.operator || 'eq',
     }
-    if (['header','jsonpath'].includes(a.type)) out.expr = a.expr
+    if (['header','jsonpath','xpath'].includes(a.type)) out.expr = a.expr
     if (a.type === 'sql') {
       out.sql = a.sql
       out.label = a.label || 'SQL 落库校验'
     }
-    if (['body_contains','header','filename','mime','sha256'].includes(a.type)) {
+    if (['body_contains','header','xpath','filename','mime','sha256'].includes(a.type)) {
       out.expected = String(a.expectedRaw ?? '')
     } else {
       out.expected = inputToExpected(a.type, a.expectedRaw, out.operator)
@@ -606,6 +668,11 @@ async function save() {
     return
   }
   const t = form.transfer
+  if (form.assertions.some((a:any) => a.type==='xpath' && !a.expr)) {
+    activeTab.value = 'assertions'
+    ElMessage.warning('请填写 XPath 路径')
+    return
+  }
   let issue = ''
   if (t.mode === 'graphql' && t.error_policy !== 'strict' && !t.error_codes.split(',').some((x:string) => x.trim())) issue = '请指定 GraphQL 错误码'
   if (['sse','ndjson'].includes(t.mode)) {
