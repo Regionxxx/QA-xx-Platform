@@ -27,6 +27,7 @@ export interface V3Interface {
   path: string
   headers: Record<string, any>
   query: Record<string, any>
+  transfer?: Record<string, any>
   body_type?: string
   body: any
   assertions: any[]
@@ -638,6 +639,7 @@ export const useV3WorkspaceStore = defineStore('v3Workspace', {
         path: data.path || '/',
         headers: data.headers || {},
         query: data.query || {},
+        transfer: data.transfer,
         body_type: data.body_type || 'json',
         body: data.body !== undefined ? data.body : null,
         assertions: data.assertions || [],
@@ -965,23 +967,29 @@ export const useV3WorkspaceStore = defineStore('v3Workspace', {
       if (!c || !node) throw new Error('请选择要调试的节点')
       if (!this.envId) throw new Error('当前项目没有可用测试环境，请先配置环境')
       if (node.mock_id) throw new Error('此节点已绑定 Mock，请使用编排运行。已阻止单接口真实请求。')
+      if (this.debuggingNodeId || this.running) throw Error('请等待当前运行完成')
+      const project = this.projectId as number, env = this.envId
+      const row = this.selectedRow
+      const meta = { at: new Date().toLocaleString(), env: this.envs.find(e=>e.id===env)?.name, row: row?.id }
+      const request = { env_id: env, data: cloneDeep(row?.values || {}), overrides: cloneDeep(node.overrides || {}) }
       this.debuggingNodeId = nodeId
+      delete this.debugResults[nodeId]
       try {
         await this.saveNow()
-        const row = this.selectedRow
-        const data = row?.values ? cloneDeep(row.values) : {}
-        const res = await api.debugV3Interface(this.projectId as number, node.interface_id, {
-          env_id: this.envId,
-          data,
-          overrides: cloneDeep(node.overrides || {}),
-        })
-        const result = res.data?.result
-        if (res.data?.payload) this.applyPayload(res.data.payload)
+        if (project !== this.projectId || c.id !== this.activeCaseId || env !== this.envId) throw Error('调试上下文已变更')
+        const res = await api.debugV3Interface(project, node.interface_id, request)
+        if (project !== this.projectId || c.id !== this.activeCaseId) return
+        const result = { ...res.data.result, meta }
+        const updated = res.data.payload?.interfaces?.find((x:any)=>x.id===node.interface_id)
+        const current = this.interfacesById[node.interface_id]
+        if (updated && current && !this.dirty) Object.assign(current,{debug_status:updated.debug_status,last_debug:updated.last_debug})
         this.debugResults[nodeId] = result
         this.lastDebugNodeId = nodeId
-        this.selectedNodeIds = [nodeId]
-        this.inspectorOpen = true
         return result
+      } catch (err:any) {
+        if (project===this.projectId && c.id===this.activeCaseId)
+          this.debugResults[nodeId] = {status:'failed',error:err.message || '调试未完成',meta}
+        throw err
       } finally {
         this.debuggingNodeId = null
       }

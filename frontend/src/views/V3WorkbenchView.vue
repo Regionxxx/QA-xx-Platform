@@ -67,7 +67,8 @@
 
     <div class="wb-body">
       <!-- Left library -->
-      <aside class="wb-left">
+      <button v-if="store.inspectorOpen && store.activeNode" type="button" class="asset-toggle" @click="hideAssets=!hideAssets">{{hideAssets?'展开':'收起'}}资产</button>
+      <aside v-show="!hideAssets" class="wb-left">
         <div v-if="activeCase" class="cur-case">
           <div class="cur-case-top">
             <span class="cur-kicker">当前用例</span>
@@ -155,6 +156,7 @@
               </div>
               <div class="iface-summary">{{ iface.summary || '未填写中文摘要' }}</div>
               <div class="iface-card-foot">
+                <el-button text type="primary" size="small" :disabled="!canEdit" @click.stop="trialId=iface.id" @dblclick.stop>调试</el-button>
                 <span class="iface-mod">{{ moduleShort(iface.module_id) }}</span>
                 <span class="flex1"></span>
                 <button type="button" class="mini-icon-btn" title="编辑接口" :disabled="!canEdit" @click.stop="openEditInterface(iface.id)">
@@ -326,7 +328,9 @@
     </div>
 
     <!-- Interface editor -->
+    <V3InterfaceTrial v-if="trialId" :key="trialId" :id="trialId" @close="trialId=''"/>
     <V3InterfaceDialog
+      @trial="trialId=$event"
       v-model="ifaceDialogVisible"
       :interface-id="editingInterfaceId"
       :default-module-id="filterModuleId || null"
@@ -398,6 +402,7 @@ import { useV3WorkspaceStore } from '@/stores/v3Workspace'
 import V3Canvas from '@/components/v3/V3Canvas.vue'
 import V3Inspector from '@/components/v3/V3Inspector.vue'
 import V3DataPanel from '@/components/v3/V3DataPanel.vue'
+import V3InterfaceTrial from '@/components/v3/V3InterfaceTrial.vue'
 import V3InterfaceDialog from '@/components/v3/V3InterfaceDialog.vue'
 import {
   buildModuleTree, caseStatusText, moduleLabel, nodeRunStatus, statusClass,
@@ -433,6 +438,9 @@ const treeRef = ref<any>(null)
 const canvasWrapRef = ref<HTMLElement | null>(null)
 const dataPanelRef = ref<any>(null)
 
+const hideAssets=ref(false)
+watch(()=>Boolean(store.inspectorOpen&&store.activeNode),open=>{hideAssets.value=open&&window.innerWidth<1450},{immediate:true})
+const trialId=ref('')
 const ifaceDialogVisible = ref(false)
 const editingInterfaceId = ref<string | null>(null)
 const casePickerVisible = ref(false)
@@ -899,6 +907,7 @@ function openEditInterface(interfaceId: string) {
   ifaceDialogVisible.value = true
 }
 function onInterfaceSaved() {
+  hideAssets.value=false
   // Dialog closes itself; store state is already updated and saved by the dialog.
   libTab.value = 'interfaces'
 }
@@ -1428,6 +1437,7 @@ html.dark .wb-tab.active { background: #0f172a; }
 html.dark .wb-save-chip.dirty { color: #fcd34d; }
 .readonly-banner { display: flex; align-items: center; gap: 6px; padding: 5px 12px; background: #fffbeb; border-bottom: 1px solid #fde68a; color: #92400e; font-size: 11.5px; flex-shrink: 0; }
 html.dark .readonly-banner { background: rgba(180, 83, 9, 0.16); border-color: rgba(251, 191, 36, 0.3); color: #fcd34d; }
+.asset-toggle{background:var(--qa-surface);color:var(--el-color-primary);border:0;border-right:1px solid var(--qa-border);writing-mode:vertical-rl;padding:3px;cursor:pointer;letter-spacing:3px}
 .wb-body { flex: 1; min-height: 0; display: flex; position: relative; }
 .wb-left { width: 286px; flex-shrink: 0; display: flex; flex-direction: column; min-height: 0; background: var(--qa-surface); border-right: 1px solid var(--qa-border); }
 .cur-case { padding: 10px 12px 9px; border-bottom: 1px solid var(--qa-border); flex-shrink: 0; background: linear-gradient(180deg, #f7f8ff 0%, var(--qa-surface) 100%); }

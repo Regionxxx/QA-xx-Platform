@@ -3,10 +3,10 @@
     <div class="hero-panel">
       <div class="hero-glow" />
       <div class="hero-inner">
-        <div class="hero-badge">V4.0 · Automation Workbench</div>
+        <div class="hero-badge">V4.1 · Automation Workbench</div>
         <h1 class="hero-title">QA-xx-Platform</h1>
         <p class="hero-desc">
-          V4.0 将接口资产、可视化因果编排、数据驱动、失败证据与测试日报收拢到一个自动化编排工作台；同时保留 UI 自动化、性能压测、定时巡检、缺陷闭环与 CI 门禁能力。
+          V4.1 将接口资产、可视化因果编排、数据驱动、失败证据与测试日报收拢到一个自动化编排工作台，同时保留 UI 自动化、性能压测、定时巡检、缺陷闭环与 CI 门禁能力。
         </p>
 
         <div class="feature-grid">

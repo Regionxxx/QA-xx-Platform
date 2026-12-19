@@ -26,6 +26,42 @@ router = APIRouter(prefix="/projects/{pid}/v34")
 writer = require_roles("admin", "tester", "sdet")
 
 
+class HttpAsset(Base):
+    __tablename__ = "http_assets"
+    id: Mapped[str] = mapped_column(primary_key=True)
+    project: Mapped[int]
+    name: Mapped[str]
+    mime: Mapped[str]
+    size: Mapped[int]
+    digest: Mapped[str]
+    data: Mapped[bytes] = mapped_column(LargeBinary)
+
+
+@router.get("/http-assets")
+async def list_assets(pid: int, user=Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    await access(pid, user, db)
+    a = HttpAsset
+    rows = await db.execute(select(a.id, a.name, a.size, a.digest, a.mime).where(a.project == pid))
+    return ok([dict(row._mapping) for row in rows])
+
+
+@router.post("/http-assets")
+async def store_asset(pid: int, file: UploadFile, user=Depends(writer), db: AsyncSession = Depends(get_db)):
+    await access(pid, user, db)
+    data = await file.read(5242881)
+    if len(data) > 5242880:
+        raise HTTPException(413, "单文件上限 5 MiB")
+    name = re.sub(r'[\x00-\x1f"]', '_', (file.filename or "").replace("\\", "/").split("/")[-1])[:160]
+    mime = file.content_type or ""
+    if not re.fullmatch(r"[\w.+-]+/[\w.+-]+", mime):
+        mime = "application/octet-stream"
+    meta = dict(id=uuid.uuid4().hex, name=name or "file", size=len(data),
+                digest=hashlib.sha256(data).hexdigest(), mime=mime)
+    db.add(HttpAsset(project=pid, data=data, **meta))
+    await db.commit()
+    return ok(meta)
+
+
 class Record(Base):
     __tablename__ = "manual_sessions"
     id: Mapped[str] = mapped_column(primary_key=True)

@@ -32,3 +32,13 @@ python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
 另开终端进入 frontend，运行 `npm ci` 和 `npm run dev`，访问 http://127.0.0.1:5173 。使用预构建文件时，将 frontend/dist 作为静态目录，按 deploy/nginx.conf 配置单页路由和 API 代理。
 
 升级前备份工作区、数据库、附件与环境配置，先用副本验证。V4 使用新增日志快照及核验记录表，首次启动需有建表权限。旧图存在未配对节点时先修复再保存。回退应同时恢复此前版本和对应数据备份，禁止直接让旧版写入新库。
+
+## 后续 HTTP 工作台改进
+
+[原始评审](04-http-coverage-review.md) · [首轮功能与验证边界](06-http-workbench.md)。这些变更晚于 v4.0.0 标签。
+
+[第二轮 · GraphQL、SSE 与 NDJSON 配置和验收](07-http-protocols.md)
+
+[第三轮 · Cookie、OAuth2、mTLS 与 XML/SOAP](08-http-session-xml.md)
+
+[HTTP 单接口调试与验收整改](10-http-trial.md)

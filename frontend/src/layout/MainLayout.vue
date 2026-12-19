@@ -110,7 +110,7 @@
       </div>
 
       <div v-if="!store.sidebarCollapsed" class="sidebar-footer">
-        <span class="ver-pill">v4.0 · Automation Workbench</span>
+        <span class="ver-pill">v4.1 · Automation Workbench</span>
       </div>
     </el-aside>
 

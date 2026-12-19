@@ -18,7 +18,7 @@ def _parse_csv(raw: str) -> List[str]:
 
 class Settings:
     PROJECT_NAME: str = "QA-xx-Platform API"
-    VERSION: str = "4.0.0"
+    VERSION: str = "4.1.0"
     API_V1_PREFIX: str = "/api/v1"
     ENV: str = os.getenv("QA_ENV", "dev").lower()
     DATABASE_URL: str = os.getenv(
