@@ -7,6 +7,7 @@ from urllib.parse import urlencode, urljoin
 
 import httpx
 
+from app.services.http_protocols import STREAM_TYPES, read_stream
 from app.core.database import AsyncSessionLocal
 from app.core.url_guard import validate_outbound_url
 
@@ -54,6 +55,8 @@ async def exchange(method, url, headers, query, body, body_type, options=None, p
     opts = options or {}
     validate_outbound_url(url)
     headers = httpx.Headers({str(k): str(v) for k, v in headers.items()})
+    if opts.get("mode") in STREAM_TYPES:
+        headers.setdefault("accept", STREAM_TYPES[opts["mode"]][0])
     request, uploads = {}, []
     if query:
         url = str(httpx.URL(url).copy_merge_params(httpx.QueryParams(pairs(query))))
@@ -84,6 +87,8 @@ async def exchange(method, url, headers, query, body, body_type, options=None, p
                     url = dest
                     continue
                 mime = resp.headers.get("content-type", "").split(";")[0].strip().lower()
+                if opts.get("mode") in STREAM_TYPES:
+                    return await read_stream(resp, opts, mime, started, redirects, uploads)
                 msg = Message()
                 msg["Content-Disposition"] = resp.headers.get("content-disposition", "")
                 filename = (msg.get_filename() or "").replace("\\", "/").split("/")[-1][:200]

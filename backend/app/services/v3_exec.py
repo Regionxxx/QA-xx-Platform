@@ -20,6 +20,7 @@ from sqlalchemy import text
 from app.core.database import AsyncSessionLocal
 from urllib.parse import quote
 from app.services.http_transfer import exchange as _do_http_request
+from app.services.http_protocols import graphql_error, validate_options
 from engine.api_runner.assertions import _compare
 from engine.api_runner.context import extract_jsonpath, render_template
 from app.services.v3_triage import analyze_run_failures
@@ -1004,6 +1005,7 @@ async def _execute_node_once(
         if cfg["encode_path"]:
             _assert_no_unresolved(render_value(cfg["path"], ctx), "请求路径")
         rendered = _render_config(cfg, ctx)
+        validate_options(opts, rendered["method"], bool(scene))
         safe_read = rendered["method"] in ("GET", "HEAD", "OPTIONS")
         if not safe_read:
             retry_count = 0
@@ -1040,6 +1042,8 @@ async def _execute_node_once(
                     break
                 await asyncio.sleep(delay)
             _emit("info", "node", f"开始第 {attempt_no + 1}/{retry_count + 1} 次尝试", attempt=attempt_no + 1)
+            # Never attach a preceding response to a later transport failure.
+            final_response, final_assertions, final_sql, final_extracted = {}, [], [], {}
             attempt: Dict[str, Any] = {"attempt": attempt_no + 1, "status": "failed", "duration_ms": 0.0}
             try:
                 _emit(
@@ -1066,6 +1070,8 @@ async def _execute_node_once(
                         opts, getattr(env, "http_project", None)
                     )
                 response = await asyncio.wait_for(operation, timeout=budget)
+                if opts.get("mode") == "graphql":
+                    response["transfer_error"] = graphql_error(response, opts)
                 final_response = response
                 attempt.update(response_status=response["status_code"], transfer=response.get("transfer"))
                 if response.get("transfer_error"):
@@ -1179,6 +1185,10 @@ async def _execute_node_once(
                 if isinstance(exc, (httpx.HTTPError, asyncio.TimeoutError)):
                     final_error = ("请求超时或传输中断，未完整读取" if safe_read else
                                    "提交结果未知，未自动重发，请核对业务记录")
+                if isinstance(exc, asyncio.TimeoutError) and opts.get("mode") in ("sse", "ndjson"):
+                    final_error = "流式请求超过单次总时限，未完整读取"
+                    if not safe_read:
+                        final_error += "，提交结果未知，未自动重发"
                 attempt["error"] = final_error
                 attempt.setdefault("response_status", 0)
                 _emit(
@@ -1367,6 +1377,14 @@ async def run_orchestration(
                 if not scene or scene["interface_id"] != node["interface_id"]:
                     raise V3PreflightError("Mock 场景不可用，已停止运行")
                 mock_nodes[node["id"]] = scene
+            iface = interfaces_by_id.get(node.get("interface_id"))
+            if iface and iface.get("transfer"):
+                try:
+                    cfg = effective_node_config(node, iface)
+                    validate_options(iface["transfer"], cfg["method"], node["id"] in mock_nodes)
+                    _poll_options(iface["transfer"], cfg["method"])
+                except (ValueError, TypeError, AttributeError) as exc:
+                    raise V3PreflightError(f"节点 {node.get('alias')} 传输设置无效: {exc}") from exc
         rows, snapshot, source_mode = await resolve_run_rows(case, mode=mode, row_id=row_id)
 
         # Preflight data-field validation for runnable nodes (frontend mirrors this)
@@ -1539,8 +1557,16 @@ async def run_orchestration(
                 if running:
                     await asyncio.gather(*running, return_exceptions=True)
 
-            for key in list(windows):
-                results_by_node[key] = await journal(node_by_id[key], True)
+                # Cancellation also closes any paired collection window left open.
+                for key in list(windows):
+                    try:
+                        results_by_node[key] = await journal(node_by_id[key], True)
+                    except Exception:
+                        failed = _skip_result(node_by_id[key], None, "异常收尾时采集失败")
+                        failed.update(status="failed", error="异常收尾时采集失败")
+                        results_by_node[key] = failed
+                    finally:
+                        windows.pop(key, None)
 
             # Nodes skipped by disabled upstream / isolated scope / disabled node itself
             for n in graph["disabled_in_scope"]:

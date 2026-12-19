@@ -283,9 +283,19 @@
               </el-collapse-item>
               <el-collapse-item title="响应" name="response">
                 <template v-if="nodeResult.response && nodeResult.response.status_code">
-                  <details v-if="nodeResult.response.transfer"><summary>传输详情 · {{ nodeResult.response.transfer.size }} 字节</summary>
-                    <pre class="code-block v3-evidence-pre">{{ prettyJson(nodeResult.response.transfer) }}</pre>
-                  </details>
+                  <template v-if="nodeResult.response.transfer">
+                    <div v-if="nodeResult.response.transfer.protocol==='graphql'" class="evidence-kv">
+                      <span>GraphQL 业务错误</span><b>{{ nodeResult.response.transfer.error_count }} 条</b>
+                    </div>
+                    <template v-if="nodeResult.response.transfer.event_count != null">
+                      <div class="evidence-kv"><span>事件数</span><b>{{ nodeResult.response.transfer.event_count }} · {{ nodeResult.response.transfer.complete ? '已命中结束条件' : '未完成' }}</b></div>
+                      <div class="evidence-kv"><span>首字节 / 首个事件</span><b>{{ formatMs(nodeResult.response.transfer.first_byte_ms) }} / {{ formatMs(nodeResult.response.transfer.first_event_ms) }}</b></div>
+                      <div v-if="nodeResult.response.transfer.event_count > 50" class="field-note">预览前 50 条及最后一条，断言和提取使用完整事件集。</div>
+                    </template>
+                    <details><summary>传输详情 · {{ nodeResult.response.transfer.size ?? '—' }} 字节</summary>
+                      <pre class="code-block v3-evidence-pre">{{ prettyJson(nodeResult.response.transfer) }}</pre>
+                    </details>
+                  </template>
                   <div class="evidence-kv"><span>状态码</span><b class="v3-mono">{{ nodeResult.response.status_code }}</b></div>
                   <div v-if="nodeResult.response.json !== null && nodeResult.response.json !== undefined" class="evidence-sub">响应 JSON</div>
                   <pre v-if="nodeResult.response.json !== null && nodeResult.response.json !== undefined" class="code-block v3-evidence-pre">{{ prettyJson(nodeResult.response.json) }}</pre>
@@ -327,7 +337,8 @@
                   <div class="evidence-sub">每次尝试</div>
                   <div v-for="at in nodeResult.attempts || []" :key="'at' + at.attempt" class="attempt-row">
                     <span class="attempt-pill" :class="at.status">{{ at.attempt }}</span>
-                    <span>{{ at.status === 'passed' ? '通过' : '失败' }} · {{ formatMs(at.duration_ms) }}</span>
+                    <span>{{ at.status === 'passed' ? '通过' : at.status === 'pending' ? '处理中' : '失败' }} · {{ formatMs(at.duration_ms) }}</span>
+                    <span v-if="at.state">{{ at.state }}</span>
                     <span v-if="at.error" class="v3-muted">{{ at.error }}</span>
                   </div>
                 </template>

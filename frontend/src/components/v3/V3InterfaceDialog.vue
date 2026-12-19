@@ -122,14 +122,53 @@
               <el-radio-group v-model="form.transfer.mode">
                 <el-radio-button label="auto">文本 / JSON · 2 MiB</el-radio-button>
                 <el-radio-button label="file">文件校验 · 32 MiB</el-radio-button>
+                <el-radio-button label="graphql">GraphQL</el-radio-button>
+                <el-radio-button label="sse">SSE</el-radio-button>
+                <el-radio-button label="ndjson">NDJSON</el-radio-button>
               </el-radio-group>
             </el-form-item>
             <el-form-item v-if="form.transfer.mode==='file'" label="预期 MIME">
               <el-input v-model="form.transfer.mime" placeholder="如 application/pdf，空白表示不限定类型" />
               记录文件名、字节数和 SHA-256，不保存下载正文。空文件、HTML 和 JSON 将判失败。
             </el-form-item>
-            <el-divider content-position="left">异步任务查询 · 仅 GET，提交请求不会自动重发</el-divider>
-            <template v-if="form.method==='GET' && form.transfer.mode!=='file'">
+            <template v-if="form.transfer.mode==='graphql'">
+              <el-form-item label="业务错误">
+                <el-radio-group v-model="form.transfer.error_policy">
+                  <el-radio-button label="strict">遇错即失败</el-radio-button>
+                  <el-radio-button label="partial">允许部分成功</el-radio-button>
+                  <el-radio-button label="expected">必须出现预期错误</el-radio-button>
+                </el-radio-group>
+              </el-form-item>
+              <el-form-item v-if="form.transfer.error_policy!=='strict'" label="允许的错误码">
+                <el-input v-model.trim="form.transfer.error_codes" placeholder="如 NOT_FOUND,FORBIDDEN" />
+                <div class="field-hint">逐条检查 errors 中的 extensions.code，缺失或不在列表内均失败。</div>
+              </el-form-item>
+              <el-form-item label="数据校验">
+                <div class="field-hint">在请求定义中配置 query、variables 等 JSON 字段。用 JSONPath 断言核对必需数据，例如 $.data.result.id。预期非 2xx 时请另设状态码断言。</div>
+              </el-form-item>
+            </template>
+            <template v-if="['sse','ndjson'].includes(form.transfer.mode)">
+              <el-form-item label="结束字段">
+                <el-input v-model.trim="form.transfer.end_path" :placeholder="form.transfer.mode==='sse'?'如 $.status，留空匹配整段 data 文本':'必填，例如 $.status'" />
+              </el-form-item>
+              <el-form-item label="结束值">
+                <el-input v-model="form.transfer.end_value" placeholder="如 DONE、true 或 [DONE]" />
+                <div class="field-hint">匹配后立即停止，结束事件计入总数。断流、超时或达到上限仍未匹配均失败。</div>
+              </el-form-item>
+              <el-form-item label="空闲超时 (ms)">
+                <el-input-number v-model="form.transfer.idle_ms" :min="100" :max="120000" />
+                <span class="field-hint">　整次读取仍受单次超时限制</span>
+              </el-form-item>
+              <el-form-item label="事件上限">
+                <el-input-number v-model="form.transfer.max_events" :min="1" :max="500" />
+                <span class="field-hint">　累计最多 2 MiB</span>
+              </el-form-item>
+              <el-form-item label="断言与提取">
+                <div class="field-hint">$.count 为事件总数，$.events[0].data 为首个事件内容，$.last.data 为结束事件。仅支持真实响应。</div>
+              </el-form-item>
+            </template>
+            <template v-if="form.method==='GET' && form.transfer.mode==='auto'">
+              <el-divider content-position="left">异步任务查询 · 仅 GET，提交请求不会自动重发</el-divider>
               <el-form-item label="状态 JSONPath"><el-input v-model.trim="form.transfer.poll_path" placeholder="如 $.status，留空关闭轮询" /></el-form-item>
               <template v-if="form.transfer.poll_path">
                 <el-form-item v-for="item in [['pending','处理中'],['success','成功'],['failure','失败']]" :key="item[0]" :label="item[1]">
@@ -263,6 +302,7 @@ const headerValuePlaceholder = 'Value，如 Bearer {{nodes.xxx.token}}'
 const bodyPlaceholder = '{\n  "phone": "{{data.phone}}"\n}'
 
 const defaults = () => ({ timeout_ms: 30000, mode: 'auto', encode_path: false, follow: false, mime: '',
+  error_policy: 'strict', error_codes: '', end_path: '', end_value: '', idle_ms: 5000, max_events: 50,
   poll_path: '', success: 'DONE', pending: 'PENDING,RUNNING', failure: 'FAILED', attempts: 5, interval_ms: 1000, deadline_ms: 30000 })
 const form = reactive<any>({
   transfer: defaults(), parts: [],
@@ -563,6 +603,19 @@ async function save() {
   const dup = store.interfaces.find((i) => i.op_name === form.op_name && i.id !== (props.interfaceId || ''))
   if (dup) {
     ElMessage.warning(`操作名已被接口「${dup.summary || dup.op_name}」占用，请修改`)
+    return
+  }
+  const t = form.transfer
+  let issue = ''
+  if (t.mode === 'graphql' && t.error_policy !== 'strict' && !t.error_codes.split(',').some((x:string) => x.trim())) issue = '请指定 GraphQL 错误码'
+  if (['sse','ndjson'].includes(t.mode)) {
+    if (form.method === 'HEAD') issue = 'HEAD 没有流式响应体'
+    else if (t.mode === 'ndjson' && !t.end_path) issue = '请指定 NDJSON 结束字段'
+    else if (!String(t.end_value).trim()) issue = '请指定流结束值'
+  }
+  if (issue) {
+    activeTab.value = 'transfer'
+    ElMessage.warning(issue)
     return
   }
   let body: any = null
