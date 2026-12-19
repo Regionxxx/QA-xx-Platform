@@ -2,7 +2,7 @@ name: QA-xx-Platform Linux CI
 
 on:
   push:
-    tags: [ "v4.0.0" ]
+    tags: [ "v4.1.0" ]
     branches: [ main, "release/**" ]
   pull_request:
     branches: [ main ]
@@ -49,7 +49,7 @@ jobs:
           npm run build
 
       - name: Stage compiled frontend for V4
-        if: github.ref == 'refs/tags/v4.0.0'
+        if: github.ref == 'refs/tags/v4.1.0'
         uses: actions/upload-artifact@v4
         with:
           name: frontend-v4
@@ -57,7 +57,7 @@ jobs:
           if-no-files-found: error
 
   publish-v4:
-    if: github.event_name == 'push' && github.ref == 'refs/tags/v4.0.0'
+    if: github.event_name == 'push' && github.ref == 'refs/tags/v4.1.0'
     needs: [backend-and-engines, frontend-build]
     runs-on: ubuntu-24.04
     permissions:
@@ -73,12 +73,12 @@ jobs:
       - name: Package tracked sources and frontend
         run: |
           test -s frontend/dist/index.html
-          git archive -o QA-xx-Platform-v4.0.0.zip HEAD
-          zip -qr QA-xx-Platform-v4.0.0.zip frontend/dist
-          unzip -tq QA-xx-Platform-v4.0.0.zip
-          sha256sum QA-xx-Platform-v4.0.0.zip > QA-xx-Platform-v4.0.0.zip.sha256
+          git archive -o QA-xx-Platform-v4.1.0.zip HEAD
+          zip -qr QA-xx-Platform-v4.1.0.zip frontend/dist
+          unzip -tq QA-xx-Platform-v4.1.0.zip
+          sha256sum QA-xx-Platform-v4.1.0.zip > QA-xx-Platform-v4.1.0.zip.sha256
       - name: Publish verified release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v4.0.0 --verify-tag --title "QA-xx-Platform V4.0.0" --notes-file docs/v4/README.md QA-xx-Platform-v4.0.0.zip QA-xx-Platform-v4.0.0.zip.sha256
+          gh release create v4.1.0 --verify-tag --title "QA-xx-Platform V4.1.0" --notes-file docs/v4/v4.1.0.md QA-xx-Platform-v4.1.0.zip QA-xx-Platform-v4.1.0.zip.sha256

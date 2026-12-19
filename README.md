@@ -1,12 +1,12 @@
-# QA-xx-Platform · V4.0.0
+# QA-xx-Platform · V4.1.0
 
-[![Linux CI · main](https://github.com/Regionxxx/QA-xx-Platform/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Regionxxx/QA-xx-Platform/actions/workflows/ci.yml?query=branch%3Amain) · [下载正式版](https://github.com/Regionxxx/QA-xx-Platform/releases/tag/v4.0.0) · [发布清单](docs/v4/release-checklist.md) · [安装与回退](docs/v4/README.md) · [产品开发日志](docs/08-product-development-log.md)
+[![Linux CI · main](https://github.com/Regionxxx/QA-xx-Platform/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Regionxxx/QA-xx-Platform/actions/workflows/ci.yml?query=branch%3Amain) · [下载正式版](https://github.com/Regionxxx/QA-xx-Platform/releases/tag/v4.1.0) · [更新说明](docs/v4/v4.1.0.md) · [安装与回退](docs/v4/README.md) · [产品开发日志](docs/08-product-development-log.md)
 
 从一笔订单追到一次失败。把注册、实名、订阅和支付连成流程，批量执行后按订单号核对日志，把请求、响应和核验结论留给处理缺陷的人。
 
 ![会员订阅的两行数据均已通过，画布展示权益过期和领券支付两条分支](docs/images/v4-workbench.png)
 
-> 截图来自 `main` 的独立演示库，使用合成数据。标签 `v4.0.0` 和原始 ZIP 保留发版时的界面。要使用改进后的用例筛选布局，请从主干构建。
+> 截图来自 `main` 的独立演示库，使用合成数据。标签 `v4.0.0` 和原始 ZIP 保留发版时的界面。V4.1.0 已包含改进后的筛选布局和[单接口调试](docs/v4/10-http-trial.md)。
 
 ## 用 Docker Compose 启动
 
