@@ -40,3 +40,5 @@ python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
 [第二轮 · GraphQL、SSE 与 NDJSON 配置和验收](07-http-protocols.md)
 
 [第三轮 · Cookie、OAuth2、mTLS 与 XML/SOAP](08-http-session-xml.md)
+
+[HTTP 单接口调试与验收整改](10-http-trial.md)

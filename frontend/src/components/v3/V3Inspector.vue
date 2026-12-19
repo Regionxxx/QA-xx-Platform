@@ -1,5 +1,6 @@
 <template>
-  <aside v-if="node" class="v3-inspector">
+  <aside v-if="node" class="v3-inspector" :style="{'--ins-width':panelWidth+'px'}">
+    <div class="resize-bar" title="拖动调整面板宽度" @pointerdown.prevent="beginResize" @pointermove="resize" @lostpointercapture="endResize"></div>
     <div class="insp-head">
       <div class="insp-title-row">
         <span class="insp-kicker">节点配置</span>
@@ -72,6 +73,7 @@
               <span class="field-grow"></span>
               <button type="button" class="link-btn" @click="addQueryRow">＋ 添加</button>
               <button v-if="isOverridden('query')" type="button" class="link-btn" @click="resetOverride('query')">恢复继承</button>
+              <small v-if="node?.overrides?.remove_query?.length">已移除 {{ node.overrides.remove_query.join('、') }}</small>
             </div>
             <div v-for="(row, idx) in queryDraft" :key="'q' + idx" class="kv-line">
               <el-input v-model="row.key" placeholder="参数名" size="small" data-kv="query" @focus="rememberFocus" @change="applyQuery" />
@@ -88,6 +90,7 @@
               <span class="field-grow"></span>
               <button type="button" class="link-btn" @click="addHeaderRow">＋ 添加</button>
               <button v-if="isOverridden('headers')" type="button" class="link-btn" @click="resetOverride('headers')">恢复继承</button>
+              <small v-if="node?.overrides?.remove_headers?.length">已移除 {{ node.overrides.remove_headers.join('、') }}</small>
             </div>
             <div v-for="(row, idx) in headersDraft" :key="'h' + idx" class="kv-line">
               <el-input v-model="row.key" placeholder="Header 名" size="small" data-kv="headers" @focus="rememberFocus" @change="applyHeaders" />
@@ -244,7 +247,19 @@
       <!-- 本次结果 -->
       <el-tab-pane label="本次结果" name="result">
         <div class="insp-scroll">
-          <div v-if="!nodeResult" class="v3-empty">
+          <el-radio-group v-model="source" size="small" @change="loadHistory">
+            <el-radio-button value="debug">单次调试</el-radio-button>
+            <el-radio-button value="run">整链运行</el-radio-button>
+            <el-radio-button value="history">历史记录</el-radio-button>
+          </el-radio-group>
+          <template v-if="source==='history'">
+            <el-select v-model="historyId" placeholder="选择历史运行" @change="openHistory">
+              <el-option v-for="r in history" :key="r.id" :value="r.id" :label="'#'+r.id+' · '+r.started_at+' · '+r.status"/>
+            </el-select>
+            <el-select v-if="past" v-model="pastRow"><el-option v-for="(_,n) in past.results" :key="Number(n)" :label="'数据行 '+(Number(n)+1)" :value="Number(n)"/></el-select>
+          </template>
+          <div v-if="source==='debug' && store.debuggingNodeId===node?.id" class="field-note">正在调试…</div>
+          <div v-else-if="!nodeResult" class="v3-empty">
             <el-icon :size="26"><Aim /></el-icon>
             <div>该节点还没有调试或运行结果</div>
             <div class="field-note">点击「调试接口」或运行当前用例后，可在此查看请求/响应/断言/SQL 证据。</div>
@@ -257,8 +272,10 @@
               <span v-if="nodeResult.expected_failure" class="node-expected">预期失败</span>
               <span class="result-meta">耗时 {{ formatMs(nodeResult.duration_ms) }}</span>
               <span v-if="nodeResult.attempt_count" class="result-meta">尝试 {{ nodeResult.attempt_count }} 次</span>
-              <span v-if="!store.realLatestRun" class="result-meta">单接口调试</span>
-              <span v-else class="result-meta">运行行 {{ resultRowIndex + 1 }}</span>
+              <span v-if="source==='debug'" class="result-meta">单接口调试 · {{ nodeResult.meta?.env }} · {{ nodeResult.meta?.at }} · {{ nodeResult.meta?.row || '默认行' }}</span>
+              <span v-else class="result-meta">#{{ selectedRun?.id }} · {{ selectedRun?.env_name }} · {{ selectedRun?.started_at }}</span>
+              <span v-if="nodeResult.response?.status_code" class="result-meta">HTTP {{ nodeResult.response.status_code }}</span>
+              <span v-if="source!=='debug'" class="result-meta">运行行 {{ resultRowIndex + 1 }}</span>
             </div>
             <div v-if="nodeResult.reason" class="result-error">{{ nodeResult.reason }}</div>
             <div v-if="nodeResult.error" class="result-error">{{ nodeResult.error }}</div>
@@ -354,6 +371,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import {api} from '@/api/client'
 import MockScenes from './MockScenes.vue'
 import {useAppStore} from '@/stores/app'
 const app=useAppStore()
@@ -378,6 +396,19 @@ const emit = defineEmits<{
 }>()
 
 const store = useV3WorkspaceStore()
+const panelWidth=ref(Number(localStorage.getItem('v3.inspector.width'))||396)
+let startX=0,originalWidth=0
+function beginResize(e:PointerEvent){
+  const grip=e.currentTarget as HTMLElement
+  grip.setPointerCapture(e.pointerId)
+  startX=e.clientX
+  originalWidth=grip.parentElement!.offsetWidth
+}
+function resize(e:PointerEvent){
+  if((e.currentTarget as HTMLElement).hasPointerCapture(e.pointerId))
+    panelWidth.value=Math.max(360,Math.min(680,originalWidth+startX-e.clientX))
+}
+function endResize(){localStorage.setItem('v3.inspector.width',String(panelWidth.value))}
 const activeTab = ref('params')
 const resultSections = ref<string[]>(['request', 'response', 'assertions'])
 const editingAssertions = ref(false)
@@ -531,6 +562,7 @@ function isOverridden(key: string): boolean {
 function setOverride(key: string, value: any) {
   if (!node.value) return
   const o = { ...(node.value.overrides || {}) }
+  if (value === undefined) delete o['remove_'+key]
   if (value === undefined) delete o[key]
   else o[key] = value
   store.updateNode(node.value.id, { overrides: o })
@@ -595,8 +627,18 @@ function applyAlias() {
   ElMessage.warning('节点别名已修改；下游节点的变量引用不会自动重命名，请检查 节点.输出 引用。')
 }
 
-function normalizeMap(obj: Record<string, string>, base: Record<string, any>): Record<string, string> | undefined {
-  return JSON.stringify(obj) === JSON.stringify(base) ? undefined : obj
+function applyMap(key:'headers'|'query', map:Record<string,any>) {
+  if (!node.value) return
+  const base = iface.value?.[key] || {}
+  const norm = (k:string)=>key==='headers'?k.toLowerCase():k
+  const keys = new Set(Object.keys(map).map(norm))
+  const removed = Object.keys(base).filter(k=>!keys.has(norm(k)))
+  const o:any = {...node.value.overrides}
+  if (removed.length) o['remove_'+key]=removed
+  else delete o['remove_'+key]
+  if (JSON.stringify(map)===JSON.stringify(base)) delete o[key]
+  else o[key]=map
+  store.updateNode(node.value.id,{overrides:o})
 }
 
 function applyHeaders() {
@@ -605,7 +647,7 @@ function applyHeaders() {
   headersDraft.value.forEach((r) => {
     if (r.key.trim()) map[r.key.trim()] = r.value ?? ''
   })
-  setOverride('headers', normalizeMap(map, iface.value?.headers || {}))
+  applyMap('headers', map)
 }
 
 function applyQuery() {
@@ -615,7 +657,7 @@ function applyQuery() {
     const k = key.trim()
     if (k) map[k] = k in map ? [map[k], value].flat() : value
   })
-  setOverride('query', normalizeMap(map, iface.value?.query || {}))
+  applyMap('query', map)
 }
 
 function addHeaderRow() {
@@ -684,29 +726,48 @@ function restoreInterfaceAssertions() {
   editingAssertions.value = false
 }
 
-const nodeResult = computed<any | null>(() => {
+const source=ref('run'), history=ref<any[]>([]), past=ref<any>(), historyId=ref<number>(), pastRow=ref(0)
+watch(()=>[store.projectId,store.activeCaseId,node.value?.id].join('/'),()=>{
+  past.value=undefined
+  historyId.value=undefined
+  history.value=[]
+  source.value=node.value && store.debugResults[node.value.id]?'debug':'run'
+},{immediate:true})
+watch(()=>store.running, running=>{if(running)source.value='run'})
+async function loadHistory(){
+  if(source.value!=='history'||!store.activeCaseId||!store.projectId)return
+  const cid=store.activeCaseId,pid=store.projectId
+  const res=await api.listV3CaseRuns(pid,cid,30)
+  if(cid===store.activeCaseId&&pid===store.projectId) history.value=res.data?.runs||[]
+}
+async function openHistory(id:number){
+  past.value=undefined
+  pastRow.value=0
+  const res=await api.getV3Run(store.projectId!,id)
+  if(historyId.value===id)past.value=res.data?.run
+}
+const selectedRun=computed(()=>source.value==='history'?past.value:store.realLatestRun)
+const resultRowIndex=computed(()=>source.value==='history'?pastRow.value:store.activeRunRowIndex)
+const nodeResult=computed<any>(() => {
   if (!node.value) return null
-  if (store.realLatestRun) {
-    const r = nodeResultFromRun(store.realLatestRun, store.activeRunRowIndex, node.value.id)
-    if (r) return r
-  }
-  return store.debugResults[node.value.id] || null
+  if(source.value==='debug')return store.debugResults[node.value.id]
+  return selectedRun.value && nodeResultFromRun(selectedRun.value,resultRowIndex.value,node.value.id)
 })
-
-const resultRowIndex = computed(() => store.activeRunRowIndex)
 
 async function doDebug() {
   if(node.value?.mock_id)return ElMessage.warning('当前节点启用 Mock，请使用编排运行，单接口真实调试已阻止。')
-  if (!node.value) return
+  if(!node.value || store.debuggingNodeId || store.running)return
+  if(!store.envId)return ElMessage.warning('请先配置测试环境')
+  const id=node.value.id
+  source.value='debug'
+  activeTab.value='result'
+  resultSections.value=['request','response','assertions','sql']
   try {
-    activeTab.value = 'logic'
-    await store.debugNode(node.value.id)
-    activeTab.value = 'result'
-    resultSections.value = ['request', 'response', 'assertions', 'sql']
-    ElMessage.success('节点调试完成')
-  } catch {
-    activeTab.value = 'result'
-  }
+    const result=await store.debugNode(id)
+    if(!result || node.value?.id!==id)return
+    if(result.status==='passed')ElMessage.success('节点调试通过')
+    else ElMessage.error('调试失败'+(result.response?.status_code?' · HTTP '+result.response.status_code:''))
+  } catch (e:any) { ElMessage.error(e.message || '调试失败') }
 }
 
 function assertionTypeLabel(type: string): string {
@@ -734,12 +795,14 @@ function displayValue(val: any): string {
 </script>
 
 <style scoped>
+.resize-bar {position:absolute;inset:0 auto 0 0;width:6px;z-index:4;cursor:ew-resize;touch-action:none}
+.resize-bar:hover {background:var(--el-color-primary-light-5)}
 .v3-inspector {
   position: absolute;
   top: 12px;
   right: 14px;
   bottom: 12px;
-  width: 396px;
+  width: var(--ins-width);
   max-width: calc(100% - 28px);
   z-index: 35;
   display: flex;
@@ -865,5 +928,5 @@ html.dark .result-assertion.fail { background: rgba(185, 28, 28, 0.08); }
 html.dark .node-expected { color: #fcd34d; background: rgba(180, 83, 9, 0.28); }
 .request-switch{display:flex;align-items:center;gap:6px;margin-top:10px;font-size:12px}.request-switch .el-button{margin:0}.request-switch small{color:var(--qa-muted);margin-left:auto}
 .insp-tabs :deep(.el-tabs__item){padding:0 8px;font-size:12px}
-@media(min-width:1250px){.v3-inspector{position:relative;top:auto;right:auto;bottom:auto;flex:0 0 clamp(370px,27vw,450px);border-radius:0;box-shadow:none}}
+@media(min-width:1250px){.v3-inspector{position:relative;top:auto;right:auto;bottom:auto;flex:0 0 min(var(--ins-width),48%);border-radius:0;box-shadow:none}}
 </style>

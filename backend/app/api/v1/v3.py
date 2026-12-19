@@ -33,6 +33,7 @@ from app.services.v3_components import validate_assets
 from app.services.v3_exec import (
     V3PreflightError,
     debug_interface,
+    evidence_view,
     execute_readonly_sql,
     run_orchestration,
 )
@@ -54,6 +55,7 @@ class WorkspaceSaveRequest(BaseModel):
 
 
 class DebugRequest(BaseModel):
+    upstream: Dict[str, Dict[str, Any]] = Field(default_factory=dict)
     env_id: Optional[int] = None
     data: Dict[str, Any] = Field(default_factory=dict)
     overrides: Dict[str, Any] = Field(default_factory=dict)
@@ -147,7 +149,7 @@ def _serialize_run(run: V3Run, include_results: bool = True) -> Dict[str, Any]:
         data["dataset_snapshot"] = run.dataset_snapshot or []
         # Execution logs can be large: only expose them on detail/run responses, not lists.
         data["execution_logs"] = summary.get("execution_logs") or []
-    return data
+    return evidence_view(data)
 
 
 def _serialize_event(ev: V3CaseEvent) -> Dict[str, Any]:
@@ -478,7 +480,14 @@ async def debug_v3_interface(
         await access(project_id, current_user, db)
         env.http_project = project_id
         env.http_profiles = profiles(project_id, env.id)
-    result = await debug_interface(iface, body.overrides or {}, env, body.data or {})
+    result = await debug_interface(iface, body.overrides or {}, env, body.data or {}, body.upstream)
+    result = evidence_view(result)
+    await db.refresh(row)
+    payload = copy.deepcopy(row.payload or {})
+    current = next((i for i in payload.get("interfaces", []) if str(i.get("id")) == str(interface_id)), None)
+    if not current or _iface_behavior(current) != _iface_behavior(iface) or body.upstream or body.overrides:
+        return ok({"result": result}, message="temporary debug")
+    iface = current
     passed = result.get("status") == "passed"
     last_debug = {
         "status": "passed" if passed else "failed",
@@ -487,11 +496,10 @@ async def debug_v3_interface(
         "source": "debug",
         "duration_ms": result.get("duration_ms", 0.0),
         "attempt_count": result.get("attempt_count", 1),
-        "message": "单接口调试通过" if passed else (result.get("error") or "单接口调试失败"),
+        "message": "单接口调试通过" if passed else "单接口调试失败",
     }
     iface["last_debug"] = last_debug
-    if passed:
-        iface["debug_status"] = "debugged"
+    iface["debug_status"] = "debugged" if passed else "needs_debug"
     iface["updated_at"] = _now_iso()
     # Update interface in payload
     payload["interfaces"] = [iface if str(i.get("id")) == str(interface_id) else i for i in payload.get("interfaces", [])]

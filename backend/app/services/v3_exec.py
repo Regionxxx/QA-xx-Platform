@@ -20,7 +20,8 @@ from sqlalchemy import text
 from app.core.database import AsyncSessionLocal
 from urllib.parse import quote
 from app.services.http_transfer import exchange as _do_http_request
-from app.services.http_xml import lookup as xml_lookup, xml_error
+from app.services.http_xml import lookup as xml_lookup, xml_error, namespaces
+from xml.etree.ElementTree import Element
 from app.services.http_session import RowSessions, validate_session
 from app.services.http_protocols import graphql_error, validate_options
 from engine.api_runner.assertions import _compare
@@ -178,6 +179,20 @@ def _mask_log_value(value: Any, _depth: int = 0) -> Any:
     if isinstance(value, (int, float, bool)) or value is None:
         return value
     return _mask_log_text(str(value))
+
+
+def evidence_view(value):
+    """Return a display copy without shortening historical arrays or editing stored evidence."""
+    if isinstance(value, dict):
+        return {k: _LOG_MASK if _is_log_secret_key(k) or (
+            k == "value" and _is_log_secret_key(value.get("name"))
+        ) else evidence_view(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [evidence_view(item) for item in value]
+    if isinstance(value, str):
+        text = re.sub(r"(?i)v3tok-[a-z0-9_.-]+", _LOG_MASK, _mask_log_text(value))
+        return re.sub(r"(?<!\d)(1[3-9]\d)\d{4}(\d{4})(?!\d)", r"\1****\2", text)
+    return value
 
 
 def _mask_log_url(url: Any) -> str:
@@ -392,10 +407,11 @@ class _RunLogCollector:
 def effective_node_config(node: Dict[str, Any], interface: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     iface = interface or {}
     overrides = node.get("overrides") or {}
-    headers = dict(iface.get("headers") or {})
-    headers.update(overrides.get("headers") or {})
+    headers = _build_headers(iface.get("headers"), overrides.get("headers"), overrides.get("remove_headers"))
     query = dict(iface.get("query") or {})
     query.update(overrides.get("query") or {})
+    for key in overrides.get("remove_query") or []:
+        query.pop(key, None)
     path = overrides["path"] if "path" in overrides else iface.get("path", "")
     body = overrides["body"] if "body" in overrides else iface.get("body")
     assertions = overrides["assertions"] if "assertions" in overrides else iface.get("assertions", [])
@@ -711,10 +727,56 @@ def _build_run_graph(case: Dict[str, Any], interfaces_by_id: Dict[str, Dict[str,
     }
 
 
-def _build_headers(env_hdrs: Dict[str, Any], iface_hdrs: Dict[str, Any]) -> Dict[str, Any]:
-    merged = dict(env_hdrs or {})
-    merged.update(iface_hdrs or {})
-    return merged
+def _build_headers(env_hdrs, iface_hdrs, removed=None):
+    omitted = {k.lower() for k in removed or []}
+    entries = {k.lower(): (k, v) for layer in (env_hdrs, iface_hdrs)
+               for k, v in (layer or {}).items() if k.lower() not in omitted}
+    return dict(entries.values())
+
+
+def validate_request(cfg, opts, env, mock=False):
+    profile = validate_session(opts, env)
+    validate_options(opts, cfg["method"], mock)
+    _poll_options(opts, cfg["method"])
+    if not cfg["path"].strip():
+        raise ValueError("缺少请求路径")
+    timeout = int(opts.get("timeout_ms", 30000))
+    if not 100 <= timeout <= 120000:
+        raise ValueError("超时时间须在 100–120000 ms 内")
+    for name in cfg["headers"]:
+        if not re.fullmatch(r"[A-Za-z0-9!#$%&'*+.^_`|~-]+", name):
+            raise ValueError("请求头名称无效")
+    for group, field in (("assertions", "type"), ("extractors", "source")):
+        for rule in cfg[group] or []:
+            kind = (rule.get(field) or ("status_code" if field == "type" else "json")).lower()
+            if field == "source" and kind not in ("json", "jsonpath", "header", "xpath", "regex"):
+                raise ValueError("不支持的提取器来源")
+            expr = (rule.get("expr") or "").strip()
+            if field == "type":
+                if kind not in ("status_code", "response_time", "body_contains", "header", "size",
+                                "sha256", "filename", "mime", "xpath", "jsonpath", "sql"):
+                    raise ValueError("不支持的断言类型")
+                operator = (rule.get("operator") or "eq").lower()
+                if operator not in ("eq", "ne", "contains", "not_contains", "in", "gt", "gte", "lt", "lte", "exists", "not_null"):
+                    raise ValueError("不支持的比较方式")
+                if operator not in ("exists", "not_null") and "expected" not in rule:
+                    raise ValueError("缺少断言期望值")
+            if field == "source" and (not expr or not (rule.get("name") or "").strip()):
+                raise ValueError("提取器需要名称和表达式")
+            if kind in ("xpath", "jsonpath", "header") and not expr:
+                raise ValueError(kind + " 缺少表达式")
+            if kind == "sql" and not (rule.get("sql") or "").strip():
+                raise ValueError("缺少 SQL 语句")
+            if kind == "xpath":
+                if opts.get("mode") not in ("xml", "soap"):
+                    raise ValueError("XPath 需要 XML 或 SOAP 响应模式")
+                xml_lookup({"_xml": (Element("root"), namespaces(opts))}, expr)
+            if kind == "regex":
+                try:
+                    re.compile(expr)
+                except re.error:
+                    raise ValueError("正则表达式无效") from None
+    return profile, timeout / 1000
 
 
 def _poll_options(opts, method):
@@ -840,8 +902,9 @@ async def _evaluate_assertions(
                 else:
                     column = rule.get("column")
                     row0 = rows[0]
-                    if column and column in row0:
-                        actual = row0[column]
+                    if column:
+                        exists = column in row0
+                        actual = row0.get(column)
                     else:
                         actual = row0[list(row0.keys())[0]] if row0 else None
                 sql_info["label"] = rule.get("label") or "SQL 落库校验"
@@ -858,6 +921,9 @@ async def _evaluate_assertions(
             all_passed = False
             continue
         passed, message = _compare(operator, actual, expected, exists=exists)
+        if exists and operator in ("eq", "ne") and isinstance(actual, bool) != isinstance(expected, bool):
+            passed = operator == "ne"
+            message = "布尔值类型不同"
         if a_type == "body_contains":
             actual = _clip_log_text(actual, 400)
             message = "文本断言通过" if passed else "文本断言失败"
@@ -1013,15 +1079,11 @@ async def _execute_node_once(
         if cfg["encode_path"]:
             _assert_no_unresolved(render_value(cfg["path"], ctx), "请求路径")
         rendered = _render_config(cfg, ctx)
-        validate_options(opts, rendered["method"], bool(scene))
-        profile = validate_session(opts, env)
+        profile, timeout = validate_request(cfg, opts, env, bool(scene))
         sessions = sessions or RowSessions()
         safe_read = rendered["method"] in ("GET", "HEAD", "OPTIONS")
         if not safe_read:
             retry_count = 0
-        timeout = int(opts.get("timeout_ms", 30000)) / 1000
-        if not .1 <= timeout <= 120:
-            raise ValueError("超时时间须在 100–120000 ms 内")
         poll = _poll_options(opts, rendered["method"])
         if poll:
             pending, success, failure, count, retry_interval_ms, deadline = poll
@@ -1033,7 +1095,7 @@ async def _execute_node_once(
         base = env_base_url(env)
         path = rendered["path"]
         url = path if path.lower().startswith(("http://", "https://")) else f"{base}/{path.lstrip('/')}"
-        headers = _build_headers(env_headers(env), rendered["headers"])
+        headers = _build_headers(env_headers(env), rendered["headers"], (node.get("overrides") or {}).get("remove_headers"))
         request_snapshot = {
             "method": rendered["method"],
             "url": _mask_log_url(url),
@@ -1390,12 +1452,10 @@ async def run_orchestration(
                     raise V3PreflightError("Mock 场景不可用，已停止运行")
                 mock_nodes[node["id"]] = scene
             iface = interfaces_by_id.get(node.get("interface_id"))
-            if iface and iface.get("transfer"):
+            if iface:
                 try:
                     cfg = effective_node_config(node, iface)
-                    validate_session(iface["transfer"], env)
-                    validate_options(iface["transfer"], cfg["method"], node["id"] in mock_nodes)
-                    _poll_options(iface["transfer"], cfg["method"])
+                    validate_request(cfg, iface.get("transfer") or {}, env, node["id"] in mock_nodes)
                 except (ValueError, TypeError, AttributeError) as exc:
                     raise V3PreflightError(f"节点 {node.get('alias')} 传输设置无效: {exc}") from exc
         rows, snapshot, source_mode = await resolve_run_rows(case, mode=mode, row_id=row_id)
@@ -1418,6 +1478,25 @@ async def run_orchestration(
         for idx, row in enumerate(rows):
             resolved = render_data_row(row.get("values") or {}, env_ctx)
             resolved_rows.append({**row, "resolved_values": resolved})
+
+        for node in graph["runnable"]:
+            iface = interfaces_by_id.get(node.get("interface_id"))
+            if not iface or iface.get("body_type") != "multipart" or node["id"] in mock_nodes:
+                continue
+            from app.services.http_transfer import parts
+            body = effective_node_config(node, iface)["body"]
+            for idx, row in enumerate(resolved_rows):
+                context = dict(env_ctx)
+                context.update({"data." + k: v for k, v in row["resolved_values"].items()})
+                try:
+                    fields = render_value(body, context)
+                    if not isinstance(fields, list) or not 1 <= len(fields) <= 64:
+                        raise ValueError("请配置 1–64 个表单字段")
+                    known = [item for item in fields if not _NODE_REF_RE.search(str(item.get("value")))]
+                    if known:
+                        await parts(known, getattr(env, "http_project", None))
+                except (KeyError, AttributeError, ValueError, TypeError) as exc:
+                    raise V3PreflightError(f"节点 {node.get('alias')} 第 {idx+1} 行表单无效: {exc}") from exc
 
         collector.emit(
             "info",
@@ -1767,6 +1846,7 @@ async def debug_interface(
     node_overrides: Optional[Dict[str, Any]],
     env: Any,
     data_values: Optional[Dict[str, Any]] = None,
+    upstream=None,
 ) -> Dict[str, Any]:
     """Single-interface debug using effective interface defaults + optional node overrides + supplied data row."""
     node = {
@@ -1780,7 +1860,7 @@ async def debug_interface(
     }
     env_ctx = env_to_context(env)
     resolved = render_data_row(data_values or {}, env_ctx)
-    res = await _execute_node_once(node, interface, env, env_ctx, resolved, {})
+    res = await _execute_node_once(node, interface, env, env_ctx, resolved, upstream or {})
     raw = res.pop("_raw_extracted", None)
     res.pop("_raw_response", None)
     # Clean internal fields for API output

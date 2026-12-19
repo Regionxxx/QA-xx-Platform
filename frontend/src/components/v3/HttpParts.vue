@@ -9,14 +9,17 @@
       <el-select v-else v-model="row.value" filterable allow-create placeholder="选择版本或填写文件 ID 变量">
         <el-option v-for="a in assets" :key="a.id" :value="a.id" :label="a.name+' · '+a.size+' B · '+a.digest.slice(0,10)" />
       </el-select>
-      <el-button text type="danger" @click="rows.splice(i,1)">移除</el-button>
+      <el-button text type="danger" @click="rows.splice(i,1)" title="只解除本行引用，保留项目文件版本">移除</el-button>
+      <small v-if="row.kind==='file'" style="grid-column:1/-1;overflow-wrap:anywhere">
+        {{ assets.find(a=>a.id===row.value)?.digest ? '已入库 · SHA-256 '+assets.find(a=>a.id===row.value)?.digest : '请选择版本或绑定数据变量' }}
+      </small>
     </div>
     <div>
       <el-button @click="rows.push({name:'',kind:'text',value:''})">添加字段</el-button>
       <el-button type="primary" plain :loading="busy" @click="picker?.click()">上传并添加文件</el-button>
       <input ref="picker" hidden type="file" @change="upload" />
     </div>
-    <small>每次上传保留独立项目版本，单文件 ≤ 5 MiB，表单总计 ≤ 16 MiB。仅上传可分享的测试样本。</small>
+    <small>移除行只解除引用。每次上传保留独立项目版本，单文件 ≤ 5 MiB，表单总计 ≤ 16 MiB。仅上传可分享的测试样本。</small>
   </div>
 </template>
 

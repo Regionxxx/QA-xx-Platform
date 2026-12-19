@@ -190,6 +190,58 @@ def test_preflight_protects_submit(monkeypatch):
     assert not calls
 
 
+@pytest.mark.parametrize("config", [
+    dict(transfer=dict(timeout_ms=0)),
+    dict(assertions=[dict(type="invalid")]),
+    dict(assertions=[dict(type="jsonpath", expr="$.ok", operator="invalid", expected=True)]),
+    dict(assertions=[dict(type="xpath", expr=".//id")]),
+    dict(transfer=dict(mode="xml"), extractors=[dict(source="xpath", name="x", expr=".//bad:id")]),
+    dict(extractors=[dict(name="result", expr="")]),
+    dict(assertions=[dict(type="jsonpath", expr="")]),
+])
+def test_invalid_downstream_blocks_all_requests(monkeypatch, config):
+    calls = []
+    async def record(*args, **kwargs):
+        calls.append(args)
+    monkeypatch.setattr(v3_exec, "_do_http_request", record)
+    case = dict(orchestration=dict(nodes=[dict(id=k, alias=k, interface_id=k) for k in ("post", "check")],
+                                   edges=[dict(id="edge", source="post", target="check")]))
+    interfaces = [dict(id="post", method="POST", path="/submit"), dict(id="check", path="/check", **config)]
+    with pytest.raises(v3_exec.V3PreflightError, match="check"):
+        asyncio.run(v3_exec.run_orchestration(case, interfaces, {}))
+    assert calls == []
+
+
+def test_assertions_preserve_types_and_sql_columns(monkeypatch):
+    async def query(*args, **kwargs):
+        return dict(rows=[{"n": 1, "s": "003"}])
+    monkeypatch.setattr(v3_exec, "execute_readonly_sql", query)
+    rules = [dict(type="sql", sql="SELECT 1", column="s", expected="003"),
+             dict(type="sql", sql="SELECT 1", column="missing", expected=1),
+             dict(type="jsonpath", expr="$.ok", expected=0)]
+    passed, results, sql = asyncio.run(v3_exec._evaluate_assertions(
+        rules, {"status_code":200, "json":{"ok":False}}, {}))
+    assert not passed and [r["passed"] for r in results] == [True, False, False]
+    assert len(sql) == 2
+
+
+def test_history_display_copy():
+    old = [{"token":"abc", "text":"v3tok-abc 13812345678"}] * 65
+    display = v3_exec.evidence_view(old)
+    assert len(display) == 65 and display[-1] == {"token":"******", "text":"****** 138****5678"}
+    assert old[0]["token"] == "abc" and "13812345678" in old[0]["text"]
+
+
+def test_explicit_parameter_removal():
+    base = dict(headers={"X-Test": "old", "X-Env": "old"}, query=dict(q=["a","b"], empty="", drop=None))
+    assert v3_exec.effective_node_config(dict(overrides=dict(query={})), base)["query"] == base["query"]
+    overrides = dict(headers={"x-test": "new"}, remove_headers=["x-env"], remove_query=["drop"], query={"q":"b"})
+    cfg = v3_exec.effective_node_config(dict(overrides=overrides), base)
+    assert cfg["query"] == {"q":"b", "empty":""}
+    assert v3_exec._build_headers({"X-ENV":"fallback"}, cfg["headers"], ["x-env"]) == {"x-test":"new"}
+    assert base["query"]["q"] == ["a","b"]
+
+
 def test_cancel_closes_journal(monkeypatch):
     closed = []
 

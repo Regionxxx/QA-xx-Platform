@@ -24,8 +24,12 @@ const DYN_DIGITS_RE = /\{\{\s*\$random_digits\(\s*(\d{1,4})\s*\)\s*\}\}/g
 export function effectiveNodeConfig(node: V3Node, iface?: V3Interface | null): EffectiveConfig {
   const o: any = node.overrides || {}
   const base: any = iface || {}
-  const headers = { ...(base.headers || {}), ...(o.headers || {}) }
+  const pairs = new Map<string,[string,any]>()
+  for (const layer of [base.headers,o.headers]) for(const pair of Object.entries(layer || {})) pairs.set(pair[0].toLowerCase(),pair)
+  for (const key of o.remove_headers || []) pairs.delete(key.toLowerCase())
+  const headers = Object.fromEntries(pairs.values())
   const query = { ...(base.query || {}), ...(o.query || {}) }
+  for (const key of o.remove_query || []) delete query[key]
   const path = Object.prototype.hasOwnProperty.call(o, 'path') ? o.path : base.path || ''
   const body = Object.prototype.hasOwnProperty.call(o, 'body') ? o.body : base.body
   const assertions = Object.prototype.hasOwnProperty.call(o, 'assertions') ? o.assertions : base.assertions || []
