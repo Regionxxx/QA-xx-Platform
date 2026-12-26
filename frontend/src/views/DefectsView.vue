@@ -242,6 +242,10 @@
       size="60%"
     >
       <div v-if="activeBug" style="display: flex; flex-direction: column; gap: 14px">
+        <details v-if="activeBug.evidence?.ui && appStore.currentProjectId" open>
+          <summary>UI 现场 · {{activeBug.evidence.ui.name}} #{{activeBug.evidence.ui.revision}}</summary>
+          <ActionResult :result="activeBug.evidence.ui" :pid="appStore.currentProjectId"/>
+        </details>
         <RunEvidence v-if="activeBug.evidence?.runMeta?.run_id" :key="activeBug.id" :evidence="activeBug.evidence"/>
         <div class="bug-head-bar">
           <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap">
@@ -353,6 +357,7 @@
 </template>
 
 <script setup lang="ts">
+import ActionResult from '@/components/v3/ActionResult.vue'
 import {http} from '@/api/client'
 async function downloadManual(f:any){
  const r=await http.get('/projects/'+appStore.currentProjectId+'/v34/files/'+f.id,{responseType:'blob'})

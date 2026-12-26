@@ -5,7 +5,7 @@ import hmac
 import json
 import re
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from app.core.config import settings
 from app.services.v3_components import check
 
@@ -73,7 +73,20 @@ def condition(cfg, data, outputs, inputs):
 async def collect(ctx, cfg, terms, start, reason, row, alias, trace):
     from app.api.v1.records import read_logs, _gate, parse_log_time
     now = datetime.now(timezone.utc)
+    # Real container sources opt into trace-first matching. Legacy sample
+    # sources remain keyword-only so existing demonstrations keep their
+    # documented behavior.
+    source_names = cfg.get("names") or []
+    trace_required = any(ctx.get("sources", {}).get(name, {}).get("trace_required") for name in source_names)
+    terms = list(dict.fromkeys([
+        *(([str(trace).strip()] if trace_required and str(trace).strip() else [])),
+        *(str(t).strip() for t in terms if str(t).strip()),
+    ]))
     end = ctx.get("cutoff",now)
+    # Docker and Kubernetes log drivers can flush a request several hundred
+    # milliseconds after the response has completed. Keep the evidence end
+    # timestamp exact, while allowing a bounded two-second read grace window.
+    read_end = end + timedelta(seconds=2)
     if end < now:
         reason = "人工提前结束"
     seconds = min(300, max(1, int((now-start).total_seconds())+1))
@@ -104,7 +117,7 @@ async def collect(ctx, cfg, terms, start, reason, row, alias, trace):
                 if not source.get("sample"):
                     try:
                         stamp = parse_log_time(line.split()[0])
-                        if not start <= stamp <= end:
+                        if not start <= stamp <= read_end:
                             continue
                     except (IndexError, TypeError, ValueError):
                         item["state"] = "时间无法核实"

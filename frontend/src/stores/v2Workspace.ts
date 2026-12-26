@@ -113,6 +113,7 @@ export interface GroupedApiItem {
 }
 
 export interface EvidenceSnapshot {
+  ui?: any
   manual?:any
   capturedAt: string
   envName: string

@@ -1744,6 +1744,7 @@ export function buildV3EvidenceFromCore(core: V3EvidenceCore, screenshots: Evide
     assertionDiff: core.assertionDiff,
     sqlEvidence: core.sqlEvidence,
     source: 'v3',
+    ui: core.node?.ui,
     v3RunId: core.run?.id ?? null,
     v3CaseId: String(core.caseData?.id || core.run?.case_id || ''),
     v3NodeId: String(core.failure?.node_id || core.node?.node_id || ''),

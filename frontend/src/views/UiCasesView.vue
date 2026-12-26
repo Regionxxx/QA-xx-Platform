@@ -5,7 +5,7 @@
         <h2 class="page-title">UI 自动化测试 (Playwright)</h2>
         <p class="page-subtitle">关键字驱动浏览器步骤编排，支持无头/有头模式运行、步骤截图与失败自动留痕</p>
       </div>
-      <div v-if="store.canWriteAsset" style="display: flex; gap: 8px">
+      <div v-if="store.canWriteAsset && activeTab!=='actions'" style="display: flex; gap: 8px">
         <el-dropdown @command="createUiTemplate">
           <el-button :disabled="!store.currentProjectId" type="success" plain>
             📚 插入实战 UI 范例模板
@@ -25,6 +25,7 @@
     <el-empty v-if="!store.currentProjectId" description="请先选择项目" />
 
     <el-tabs v-else v-model="activeTab">
+      <el-tab-pane label="业务动作" name="actions"><ActionStudio :key="store.currentProjectId" :pid="store.currentProjectId" :write="store.canWriteAsset"/></el-tab-pane>
       <el-tab-pane label="UI 用例列表" name="cases">
         <el-card shadow="never">
           <el-table :data="uiCases" stripe>
@@ -201,7 +202,8 @@ interface UiStep {
 }
 
 const store = useAppStore()
-const activeTab = ref('cases')
+import ActionStudio from '@/components/v3/ActionStudio.vue'
+const activeTab = ref('actions')
 const uiCases = ref<any[]>([])
 const uiReports = ref<any[]>([])
 

@@ -108,6 +108,10 @@ def validate_assets(payload):
         folder = case.get("folder_id")
         check(folder is None or (isinstance(folder, str) and folder in parents), "用例关联目录不存在")
         for node in case.get("orchestration", {}).get("nodes", []):
+            if node.get("nodeType")=="UI_ACTION":
+                check(not node.get("interface_id") and not node.get("part") and not node.get("mock_id"),"UI 动作不能附加接口配置")
+                config=node.get("config") or {}
+                check(type(config.get("revision"))==int and isinstance(config.get("bindings"),dict),"UI 动作引用无效")
             if "part" in node:
                 check(isinstance(node["part"], str) and node["part"] in PARTS, "未知组件类型")
                 check(not node.get("interface_id") and node.get("mock_id") is None,

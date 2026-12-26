@@ -26,6 +26,42 @@ router = APIRouter(prefix="/projects/{pid}/v34")
 writer = require_roles("admin", "tester", "sdet")
 
 
+class HttpAsset(Base):
+    __tablename__ = "http_assets"
+    id: Mapped[str] = mapped_column(primary_key=True)
+    project: Mapped[int]
+    name: Mapped[str]
+    mime: Mapped[str]
+    size: Mapped[int]
+    digest: Mapped[str]
+    data: Mapped[bytes] = mapped_column(LargeBinary)
+
+
+@router.get("/http-assets")
+async def list_assets(pid: int, user=Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    await access(pid, user, db)
+    a = HttpAsset
+    rows = await db.execute(select(a.id, a.name, a.size, a.digest, a.mime).where(a.project == pid))
+    return ok([dict(row._mapping) for row in rows])
+
+
+@router.post("/http-assets")
+async def store_asset(pid: int, file: UploadFile, user=Depends(writer), db: AsyncSession = Depends(get_db)):
+    await access(pid, user, db)
+    data = await file.read(5242881)
+    if len(data) > 5242880:
+        raise HTTPException(413, "单文件上限 5 MiB")
+    name = re.sub(r'[\x00-\x1f"]', '_', (file.filename or "").replace("\\", "/").split("/")[-1])[:160]
+    mime = file.content_type or ""
+    if not re.fullmatch(r"[\w.+-]+/[\w.+-]+", mime):
+        mime = "application/octet-stream"
+    meta = dict(id=uuid.uuid4().hex, name=name or "file", size=len(data),
+                digest=hashlib.sha256(data).hexdigest(), mime=mime)
+    db.add(HttpAsset(project=pid, data=data, **meta))
+    await db.commit()
+    return ok(meta)
+
+
 class Record(Base):
     __tablename__ = "manual_sessions"
     id: Mapped[str] = mapped_column(primary_key=True)
@@ -169,6 +205,15 @@ def sources(pid, env, user):
     items=config.get(str(pid),{}).get(env,{})
     if not items and env=="LOCAL":
         items={k+"-"+n:dict(kind=k,sample=True) for k in ("Docker","K8s","数据库日志") for n in ("A","B")}
+    # Keep the local crAPI sandbox usable without putting Docker credentials in
+    # the workspace or requiring a machine-specific QA_LOG_SOURCES setting.
+    # The source is read-only and limited to the current project user.
+    if not items and env=="CRAPI_LOCAL":
+        context=os.environ.get("QA_DOCKER_CONTEXT", "default")
+        items={
+            "crapi-web": dict(kind="Docker", sample=False, trace_required=True, context=context, container="crapi-web", users=[user.username]),
+            "crapi-identity": dict(kind="Docker", sample=False, trace_required=True, context=context, container="crapi-identity", users=[user.username]),
+        }
     return {k:v for k,v in items.items() if v.get("sample") or user.username in v.get("users",[])}
 
 
@@ -183,7 +228,10 @@ async def read_logs(source, seconds, limit):
         return now()+" INFO 示例订单 order-001 trace=demo-001 完成\n"+now()+" WARN 示例订单 order-002 等待确认\n"+now()+" INFO U101 O501 trace=test-501 13800001234 已支付\n"+now()+" INFO U102 O502 trace=test-502 待确认"
     kind=source["kind"]
     if kind=="Docker":
-        cmd=["docker","--context",source["context"],"logs","--timestamps","--since",str(seconds)+"s","--tail",str(limit),source["container"]]
+        cmd=["docker"]
+        if source.get("context"):
+            cmd.extend(["--context",source["context"]])
+        cmd.extend(["logs","--timestamps","--since",str(seconds)+"s","--tail",str(limit),source["container"]])
     elif kind=="K8s":
         cmd=["kubectl","--context",source["context"],"-n",source["namespace"],"logs","--timestamps",source["pod"],"-c",source["container"],"--since="+str(seconds)+"s","--tail="+str(limit)]
         if source.get("previous"):

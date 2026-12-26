@@ -75,7 +75,7 @@ async def test_abort_releases_collector(monkeypatch):
 
     monkeypatch.setattr(v3_exec, "resolve_run_rows", wait_rows)
     case = {"orchestration": {"nodes": [dict(id="n", alias="one", interface_id="i")], "edges": []}}
-    task = asyncio.create_task(v3_exec.run_orchestration(case, [{"id": "i"}], {}))
+    task = asyncio.create_task(v3_exec.run_orchestration(case, [{"id": "i", "path": "/cancel"}], {}))
     await asyncio.wait_for(entered.wait(), 2)
     task.cancel()
     with pytest.raises(asyncio.CancelledError):

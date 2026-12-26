@@ -67,7 +67,8 @@
 
     <div class="wb-body">
       <!-- Left library -->
-      <aside class="wb-left">
+      <button v-if="store.inspectorOpen && store.activeNode" type="button" class="asset-toggle" @click="hideAssets=!hideAssets">{{hideAssets?'展开':'收起'}}资产</button>
+      <aside v-show="!hideAssets" class="wb-left">
         <div v-if="activeCase" class="cur-case">
           <div class="cur-case-top">
             <span class="cur-kicker">当前用例</span>
@@ -101,6 +102,7 @@
           <button type="button" :class="{ active: libTab === 'cases' }" @click="libTab = 'cases'">
             <el-icon><Tickets /></el-icon> 用例库 <span class="lib-tab-count">{{ store.cases.length }}</span>
           </button>
+          <button type="button" :class="{active:libTab==='ui'}" @click="libTab='ui'">UI 动作</button>
           <button type="button" :class="{active:libTab==='parts'}" @click="libTab='parts'">组件</button>
         </div>
 
@@ -155,6 +157,7 @@
               </div>
               <div class="iface-summary">{{ iface.summary || '未填写中文摘要' }}</div>
               <div class="iface-card-foot">
+                <el-button text type="primary" size="small" :disabled="!canEdit" @click.stop="trialId=iface.id" @dblclick.stop>调试</el-button>
                 <span class="iface-mod">{{ moduleShort(iface.module_id) }}</span>
                 <span class="flex1"></span>
                 <button type="button" class="mini-icon-btn" title="编辑接口" :disabled="!canEdit" @click.stop="openEditInterface(iface.id)">
@@ -177,6 +180,15 @@
           </div>
         </div>
 
+        <div v-else-if="libTab==='ui'" class="lib-pane">
+          <el-input v-model="uiQuery" clearable placeholder="搜索动作或模块"/>
+          <el-button link type="primary" @click="router.push('/ui-cases')">管理与试跑动作 ↗</el-button>
+          <small>拖入或点击添加已发布动作</small>
+          <button class="ui-item" v-for="a in uiList" :key="a.id" :draggable="canEdit" @dragstart="$event.dataTransfer?.setData('application/x-ui',String(a.id))" @click="addUI(a)">
+           <b>UI</b> {{a.name}}<br><small>{{a.module}} · #{{a.id}} · {{a.steps.length}} 步</small>
+          </button>
+          <el-empty v-if="!uiList.length" description="没有匹配的已发布动作"/>
+        </div>
         <NodeParts v-else-if="libTab==='parts'" @add="addPart" :problem="plan.error"/>
         <!-- Cases library -->
         <div v-else class="lib-pane">
@@ -252,7 +264,7 @@
         </div>
 
         <div v-if="picked.length" class="batchbar">
-         <strong>已选 {{picked.length}} · 接口 {{picked.filter(n=>!n.part).length}} / 组件 {{picked.filter(n=>n.part).length}}</strong>
+         <strong>已选 {{picked.length}} · 接口 {{picked.filter(n=>!n.part&&!n.nodeType).length}} / UI {{picked.filter(n=>n.nodeType).length}} / 组件 {{picked.filter(n=>n.part).length}}</strong>
          <el-button size="small" type="primary" :disabled="!canEdit" @click="runSelection">运行选中</el-button>
          <el-button v-if="picked.length===1&&picked[0].pairId" size="small" @click="locatePair">定位配对端</el-button>
          <el-button size="small" :disabled="!canEdit" @click="togglePicked(false)">启用</el-button>
@@ -318,15 +330,18 @@
       </main>
 
       <PartEditor @pick="rememberPick" v-if="store.inspectorOpen&&store.activeNode?.part" :key="store.activeNode.id" :node="store.activeNode" @close="onCloseInspector"/>
+      <ActionInspector v-if="store.inspectorOpen && store.activeNode?.nodeType" :key="store.activeNode.id" :node="store.activeNode" :items="uiItems" :sites="uiSites" :edit="canEdit" @close="onCloseInspector"/>
       <V3Inspector
-        v-if="store.inspectorOpen && store.activeNode && !store.activeNode.part"
+        v-if="store.inspectorOpen && store.activeNode && !store.activeNode.part && !store.activeNode.nodeType"
         @close="onCloseInspector"
         @edit-interface="openEditInterface"
       />
     </div>
 
     <!-- Interface editor -->
+    <V3InterfaceTrial v-if="trialId" :key="trialId" :id="trialId" @close="trialId=''"/>
     <V3InterfaceDialog
+      @trial="trialId=$event"
       v-model="ifaceDialogVisible"
       :interface-id="editingInterfaceId"
       :default-module-id="filterModuleId || null"
@@ -398,6 +413,7 @@ import { useV3WorkspaceStore } from '@/stores/v3Workspace'
 import V3Canvas from '@/components/v3/V3Canvas.vue'
 import V3Inspector from '@/components/v3/V3Inspector.vue'
 import V3DataPanel from '@/components/v3/V3DataPanel.vue'
+import V3InterfaceTrial from '@/components/v3/V3InterfaceTrial.vue'
 import V3InterfaceDialog from '@/components/v3/V3InterfaceDialog.vue'
 import {
   buildModuleTree, caseStatusText, moduleLabel, nodeRunStatus, statusClass,
@@ -421,7 +437,7 @@ import {pairedIds,validPairs} from '@/stores/v3Workspace'
 import {capturePlan} from '@/utils/capture'
 import {parts} from '@/utils/nodeParts'
 const plan=computed(()=>capturePlan(activeCase.value?.orchestration))
-const libTab = ref<'interfaces' | 'cases' | 'parts'>('interfaces')
+const libTab = ref<'interfaces' | 'cases' | 'parts' | 'ui'>('interfaces')
 const ifaceSearch = ref('')
 import CaseModuleTree from '@/components/v3/CaseModuleTree.vue'
 const caseModule=ref(''),caseBad=ref(false)
@@ -433,6 +449,9 @@ const treeRef = ref<any>(null)
 const canvasWrapRef = ref<HTMLElement | null>(null)
 const dataPanelRef = ref<any>(null)
 
+const hideAssets=ref(false)
+watch(()=>Boolean(store.inspectorOpen&&store.activeNode),open=>{hideAssets.value=open&&window.innerWidth<1450},{immediate:true})
+const trialId=ref('')
 const ifaceDialogVisible = ref(false)
 const editingInterfaceId = ref<string | null>(null)
 const casePickerVisible = ref(false)
@@ -693,10 +712,11 @@ async function askInputs(nodes:any[],single=true){
  return inputs
 }
 function requestSummary(nodes: import('@/stores/v3Workspace').V3Node[]){
- const real=nodes.filter(n=>!n.part&&!n.mock_id).map(n=>n.alias)
+ const real=nodes.filter(n=>!n.part&&!n.mock_id&&!n.nodeType).map(n=>n.alias)
+ const ui=nodes.filter(n=>n.nodeType).map(n=>n.config?.name)
  const simulated=nodes.filter(n=>n.mock_id||['users','orders','resources'].includes(n.config?.lookup?.source)).map(n=>n.alias+'（'+(store.workspace?.mocks?.find(m=>m.id===n.mock_id)?.name||'合成查询')+'）')
  const logs=nodes.filter(n=>/^log[A-Z]/.test(n.part||'')).flatMap(n=>n.config?.names||[])
- return (logs.length?'读取来源 '+logs.join('、')+'。':'')+'真实请求 '+real.length+' 个 '+real.join('、')+'。模拟 '+simulated.length+' 个 '+simulated.join('、')
+ return (ui.length?'UI 动作 '+ui.join('、')+'。':'')+(logs.length?'读取来源 '+logs.join('、')+'。':'')+'真实请求 '+real.length+' 个 '+real.join('、')+'。模拟 '+simulated.length+' 个 '+simulated.join('、')
 }
 async function runSelection(){
  const c=activeCase.value
@@ -870,10 +890,41 @@ function addPart(kind:string,target?:string,x?:number,y?:number){
  store.touch()
  if(wrap&&py+110>wrap.scrollTop+wrap.clientHeight)void nextTick(()=>wrap.scrollTo({top:py-30,behavior:'smooth'}))
 }
+import ActionInspector from '@/components/v3/ActionInspector.vue'
+import {http as actionClient} from '@/api/client'
+const uiItems=ref<any[]>([]),uiSites=ref<Record<string,string>>({}),uiQuery=ref('')
+const uiList=computed(()=>uiItems.value.filter((a,i,arr)=>arr.findIndex(b=>a.asset===b.asset)===i&&(a.module+a.name).includes(uiQuery.value)))
+watch([libTab,()=>store.projectId,()=>store.activeNode?.nodeType],async()=>{
+ const pid=store.projectId
+ if(!pid || (libTab.value!=='ui'&&!store.activeNode?.nodeType))return
+ const {data}=await actionClient.get<any,any>('/projects/'+pid+'/actions')
+ if(pid===store.projectId){uiItems.value=data.items.filter((a:any)=>a.published);uiSites.value=data.sites}
+},{immediate:true})
+function addUI(a:any,x?:number,y?:number){
+ const flow=activeCase.value?.orchestration,wrap=canvasWrapRef.value
+ if(!flow||!canEdit.value||!a)return
+ const id='ui_'+crypto.randomUUID().slice(0,8)
+ const px=Math.max(8,x??(wrap?.scrollLeft||0)+24)
+ let py=Math.max(8,y??(wrap?.scrollTop||0)+30)
+ while(flow.nodes.some(n=>Math.abs(n.x-px)<190&&Math.abs(n.y-py)<106))py+=120
+ flow.nodes.push({id,alias:store.uniqueAlias('uiAction'),interface_id:'',nodeType:'UI_ACTION',x:px,y:py,
+ config:{name:a.name,revision:a.id,count:a.steps.length,site:a.site,bindings:{...a.inputs}}})
+ selectNode(id)
+ store.touch()
+ nextTick(()=>{
+  center.value?.focus({preventScroll:true})
+  wrap?.scrollTo({top:Math.max(0,py-140)})
+ })
+}
 function onCanvasDrop(event: DragEvent) {
   if (!canEdit.value) return
   const part=event.dataTransfer?.getData('application/x-v3-part')
   const box=canvasWrapRef.value
+  const ui=event.dataTransfer?.getData('application/x-ui')
+  if(ui&&box){
+    const r=box.getBoundingClientRect()
+    return addUI(uiItems.value.find(a=>a.id===Number(ui)),event.clientX-r.left+box.scrollLeft-90,event.clientY-r.top+box.scrollTop-45)
+  }
   if(part&&box){
     const rect=box.getBoundingClientRect()
     return addPart(part,undefined,event.clientX-rect.left+box.scrollLeft-90,event.clientY-rect.top+box.scrollTop-46)
@@ -899,6 +950,7 @@ function openEditInterface(interfaceId: string) {
   ifaceDialogVisible.value = true
 }
 function onInterfaceSaved() {
+  hideAssets.value=false
   // Dialog closes itself; store state is already updated and saved by the dialog.
   libTab.value = 'interfaces'
 }
@@ -1428,6 +1480,7 @@ html.dark .wb-tab.active { background: #0f172a; }
 html.dark .wb-save-chip.dirty { color: #fcd34d; }
 .readonly-banner { display: flex; align-items: center; gap: 6px; padding: 5px 12px; background: #fffbeb; border-bottom: 1px solid #fde68a; color: #92400e; font-size: 11.5px; flex-shrink: 0; }
 html.dark .readonly-banner { background: rgba(180, 83, 9, 0.16); border-color: rgba(251, 191, 36, 0.3); color: #fcd34d; }
+.asset-toggle{background:var(--qa-surface);color:var(--el-color-primary);border:0;border-right:1px solid var(--qa-border);writing-mode:vertical-rl;padding:3px;cursor:pointer;letter-spacing:3px}
 .wb-body { flex: 1; min-height: 0; display: flex; position: relative; }
 .wb-left { width: 286px; flex-shrink: 0; display: flex; flex-direction: column; min-height: 0; background: var(--qa-surface); border-right: 1px solid var(--qa-border); }
 .cur-case { padding: 10px 12px 9px; border-bottom: 1px solid var(--qa-border); flex-shrink: 0; background: linear-gradient(180deg, #f7f8ff 0%, var(--qa-surface) 100%); }
@@ -1443,6 +1496,7 @@ html.dark .cur-sublabel { color: #5eead4; }
 .cur-warn { display: flex; align-items: flex-start; gap: 4px; font-size: 10.5px; line-height: 1.45; color: #b45309; background: #fffbeb; border: 1px solid #fde68a; border-radius: 6px; padding: 4px 6px; margin-top: 6px; }
 html.dark .cur-warn { color: #fcd34d; background: rgba(180, 83, 9, 0.16); border-color: rgba(251, 191, 36, 0.3); }
 .cur-empty-text { font-size: 12px; color: var(--qa-muted); }
+.ui-item{border:1px solid var(--el-border-color);padding:12px;margin:5px 0;border-radius:10px;text-align:left;background:var(--el-bg-color);color:inherit;cursor:grab}.ui-item b{color:#8656ea}.ui-item small{color:var(--qa-muted)}
 .lib-tabs { display: flex; align-items: center; gap: 2px; padding: 6px 8px 0; border-bottom: 1px solid var(--qa-border); flex-shrink: 0; }
 .lib-tabs button { white-space:nowrap;padding:0 2px;flex:1 1 auto; display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 31px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--qa-muted); font-size: 12px; font-weight: 600; cursor: pointer; }
 .lib-tabs button:hover { color: var(--qa-text); }

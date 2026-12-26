@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,"><title>晴川 · 业务演示站</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:15px/1.6 system-ui;color:#162841;background:#f3f6fa}header{background:#162841;color:white;padding:22px 6%;display:flex;align-items:center;gap:16px}header strong{font-size:20px}small{opacity:.8}main{max-width:930px;margin:6vh auto;padding:16px}nav{display:flex;gap:12px;margin:22px 0}a{color:#385274;text-decoration:none;padding:8px 14px}a.active{color:#3454db;background:#e1e9ff;border-radius:9px}section{background:white;padding:30px;border-radius:16px;border:1px solid #dee6ee;box-shadow:0 8px 36px #14245508}h2{margin:0 0 24px}label{display:block;color:#526784;font-size:13px}form{display:flex;align-items:end;gap:14px;flex-wrap:wrap}label:first-child{flex:1}input,select,button{font:inherit;min-height:42px;border:1px solid #ccd6e3;border-radius:8px;padding:9px 14px;background:white;color:inherit}input,select{display:block;margin-top:5px;width:100%}button{cursor:pointer;background:#3858dc;color:white;border:none}output{display:block;margin:18px 0;color:#097868}hr{border:0;border-top:1px solid #e2e8ef;margin:26px 0}article{margin-top:18px;padding:20px;border-radius:10px;background:#f5f8fb;overflow-wrap:anywhere}b{color:#165f77}footer{color:#64748b;padding:18px 0}
+</style>
+<header><strong>晴川业务中心</strong><small>独立演示环境 · 仅限虚构数据</small></header>
+<main><nav><a href="?tab=ticket">服务工单</a><a href="?tab=order">会员订单</a><a href="?tab=asset">资产目录</a></nav>
+<section id="ticket" hidden><h2>提交工单</h2>
+<form id="create"><label>主题<input required id="subject" maxlength="64" placeholder="例如，办公设备申请"></label>
+<label>优先级<select id="priority"><option>普通</option><option>紧急</option></select></label><button>提交工单</button></form>
+<output id="receipt"></output><hr>
+<form id="search"><label>工单编号<input id="number" required></label><button>查询工单</button></form><article id="result">输入编号查询本次会话的工单</article></section>
+<section id="order" hidden><h2>订单详情</h2><form id="lookup"><label>订单编号<input id="oid" required></label><button>查询订单</button></form>
+<article>订单号　<b id="orderId"></b><hr>支付状态　<b id="status"></b><hr>金额（元）　<b id="amount"></b></article><output id="message"></output></section>
+<section id="asset" hidden><h2>资产目录</h2><label>选择设备<select id="device"><option value="A101">研发工作站</option><option value="A102">会议室投影仪</option><option value="A103">凭证打印机</option></select></label>
+<article>资产编号　<b id="code"></b><hr>所属部门　<b id="department"></b></article></section>
+<footer>工单仅在当前标签页保存。订单由练习接口创建，服务重启后失效。</footer></main>
+<script>
+const el=id=>document.getElementById(id), params=new URLSearchParams(location.search)
+const tab=['order','asset'].includes(params.get('tab'))?params.get('tab'):'ticket'
+el(tab).hidden=false
+document.querySelector('a[href="?tab='+tab+'"]').className='active'
+el('create').onsubmit=e=>{
+ e.preventDefault()
+ const id='T-'+Date.now()
+ sessionStorage.setItem('practice:'+id,JSON.stringify([el('subject').value,el('priority').value]))
+ el('receipt').textContent=id
+}
+el('search').onsubmit=e=>{
+ e.preventDefault()
+ const id=el('number').value, row=JSON.parse(sessionStorage.getItem('practice:'+id))
+ el('result').textContent=row?[id,...row].join(' · '):'未找到工单'
+}
+let seq=0
+async function load(type,key,fields){
+ const n=++seq
+ fields.forEach(f=>el(f).textContent='')
+ el('message').textContent=''
+ try{
+ const response=await fetch(location.pathname+'/'+type+'/'+encodeURIComponent(key))
+ if(!response.ok)throw Error()
+ const row=await response.json()
+ if(n!==seq)return
+ fields.forEach(f=>el(f).textContent=row[f])
+ if(type==='orders'&&params.get('stale')==='1')el('status').textContent='待支付'
+ }catch{if(n===seq)el('message').textContent='查询失败，请核对编号'}
+}
+el('lookup').onsubmit=e=>{e.preventDefault();load('orders',el('oid').value,['orderId','status','amount'])}
+el('device').onchange=()=>load('assets',el('device').value,['code','department'])
+if(tab==='asset')el('device').onchange()
+if(tab==='order'&&params.has('id')){el('oid').value=params.get('id');el('lookup').requestSubmit()}
+</script></html>

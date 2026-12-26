@@ -3,13 +3,16 @@ from __future__ import annotations
 """V3.0 workbench APIs: workspace, interface debug, orchestration runs, manual marks, runs and daily report."""
 
 import copy
+import hashlib
 import json
 import re
 import uuid
+import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -33,6 +36,7 @@ from app.services.v3_components import validate_assets
 from app.services.v3_exec import (
     V3PreflightError,
     debug_interface,
+    evidence_view,
     execute_readonly_sql,
     run_orchestration,
 )
@@ -42,6 +46,7 @@ from app.services.v3_triage import analyze_run_failures
 
 router = APIRouter(tags=["V3.0 Automation Workbench"])
 from app.api.v1.records import router as records_router
+from app.services.http_session import profiles
 router.include_router(records_router)
 
 PASSED_STATUSES = {"auto_passed", "manual_passed"}
@@ -53,6 +58,7 @@ class WorkspaceSaveRequest(BaseModel):
 
 
 class DebugRequest(BaseModel):
+    upstream: Dict[str, Dict[str, Any]] = Field(default_factory=dict)
     env_id: Optional[int] = None
     data: Dict[str, Any] = Field(default_factory=dict)
     overrides: Dict[str, Any] = Field(default_factory=dict)
@@ -95,7 +101,7 @@ def _now_iso() -> str:
 
 
 def _iface_behavior(iface: Dict[str, Any]) -> str:
-    keys = ("method", "path", "headers", "query", "body", "body_type", "assertions", "extractors")
+    keys = ("method", "path", "headers", "query", "body", "body_type", "transfer", "assertions", "extractors")
     return json.dumps({k: iface.get(k) for k in keys}, sort_keys=True, ensure_ascii=False, default=str)
 
 
@@ -146,7 +152,7 @@ def _serialize_run(run: V3Run, include_results: bool = True) -> Dict[str, Any]:
         data["dataset_snapshot"] = run.dataset_snapshot or []
         # Execution logs can be large: only expose them on detail/run responses, not lists.
         data["execution_logs"] = summary.get("execution_logs") or []
-    return data
+    return evidence_view(data)
 
 
 def _serialize_event(ev: V3CaseEvent) -> Dict[str, Any]:
@@ -407,6 +413,13 @@ async def save_v3_workspace(
     row = await _load_workspace(db, project_id, current_user, create=False)
     old_payload = row.payload if row else {}
     events, normalized = _normalize_on_save(old_payload, body.payload, current_user)
+    from app.api.v1.ui_actions import Revision
+    for item in normalized["cases"]:
+        for node in item.get("orchestration",{}).get("nodes",[]):
+            if node.get("nodeType")=="UI_ACTION":
+                version=await db.get(Revision,node["config"]["revision"])
+                if not version or version.project!=project_id or not version.published:
+                    raise HTTPException(400,"UI 动作未发布或不属于当前项目")
     for ev in events:
         _append_event(
             db, project_id, ev["case_id"], ev["from_status"], ev["to_status"], ev["needs_retest"], ev["source"], current_user, ev["note"]
@@ -472,7 +485,19 @@ async def debug_v3_interface(
     iface = next((i for i in payload.get("interfaces", []) if str(i.get("id")) == str(interface_id)), None)
     if not iface:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="接口不存在")
-    result = await debug_interface(iface, body.overrides or {}, env, body.data or {})
+    if iface.get("body_type") == "multipart" or (iface.get("transfer") or {}).get("profile"):
+        from app.api.v1.records import access
+        await access(project_id, current_user, db)
+        env.http_project = project_id
+        env.http_profiles = profiles(project_id, env.id)
+    result = await debug_interface(iface, body.overrides or {}, env, body.data or {}, body.upstream)
+    result = evidence_view(result)
+    await db.refresh(row)
+    payload = copy.deepcopy(row.payload or {})
+    current = next((i for i in payload.get("interfaces", []) if str(i.get("id")) == str(interface_id)), None)
+    if not current or _iface_behavior(current) != _iface_behavior(iface) or body.upstream or body.overrides:
+        return ok({"result": result}, message="temporary debug")
+    iface = current
     passed = result.get("status") == "passed"
     last_debug = {
         "status": "passed" if passed else "failed",
@@ -481,11 +506,10 @@ async def debug_v3_interface(
         "source": "debug",
         "duration_ms": result.get("duration_ms", 0.0),
         "attempt_count": result.get("attempt_count", 1),
-        "message": "单接口调试通过" if passed else (result.get("error") or "单接口调试失败"),
+        "message": "单接口调试通过" if passed else "单接口调试失败",
     }
     iface["last_debug"] = last_debug
-    if passed:
-        iface["debug_status"] = "debugged"
+    iface["debug_status"] = "debugged" if passed else "needs_debug"
     iface["updated_at"] = _now_iso()
     # Update interface in payload
     payload["interfaces"] = [iface if str(i.get("id")) == str(interface_id) else i for i in payload.get("interfaces", [])]
@@ -518,6 +542,13 @@ async def run_v3_case(
     if body.mode not in ("single", "batch"):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="mode 仅支持 single 或 batch")
     case = copy.deepcopy(case)
+    used = {n.get("interface_id") for n in case["orchestration"]["nodes"]}
+    if any(i.get("id") in used and (i.get("body_type") == "multipart" or (i.get("transfer") or {}).get("profile"))
+           for i in payload.get("interfaces", [])):
+        from app.api.v1.records import access
+        await access(project_id, current_user, db)
+        env.http_project = project_id
+        env.http_profiles = profiles(project_id, env.id)
     case["_inputs"] = body.inputs
     case["_catalogs"] = {}
     case["_journal"] = None
@@ -530,6 +561,8 @@ async def run_v3_case(
         if any(e["target"] in selected and e["source"] not in selected for e in flow["edges"]):
             raise HTTPException(400, "选区缺少上游，请补选依赖节点")
         flow["edges"] = [e for e in flow["edges"] if e["source"] in selected and e["target"] in selected]
+    from app.api.v1.ui_actions import resolve_actions
+    await resolve_actions(case,project_id,current_user,db,env)
     if any(((n.get("config") or {}).get("lookup") or {}).get("source","").startswith("db:")
            for n in case["orchestration"]["nodes"]):
         from app.api.v1.records import access
@@ -766,6 +799,16 @@ async def mark_v3_case(
 # ---------------------------------------------------------------------------
 
 
+@router.get("/projects/{project_id}/v3/http-profiles")
+async def list_http_profiles(project_id: int, env_id: int, db: AsyncSession = Depends(get_db),
+                             user: User = Depends(require_roles("admin", "sdet", "tester"))):
+    from app.api.v1.records import access
+    await access(project_id, user, db)
+    env = await _resolve_env(db, project_id, env_id)
+    return ok([dict(name=name, oauth=bool(item.get("token_url")), mtls=bool(item.get("cert_file")))
+               for name, item in profiles(project_id, env.id).items() if isinstance(item, dict)])
+
+
 @router.get("/projects/{project_id}/v3/cases/{case_id}/runs")
 async def list_v3_case_runs(
     project_id: int,
@@ -797,6 +840,74 @@ async def get_v3_run(
     if not run:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="运行记录不存在")
     return ok({"run": _serialize_run(run, include_results=True)})
+
+
+@router.get("/projects/{project_id}/v3/runs/{run_id}/export")
+async def export_v3_run(
+    project_id: int,
+    run_id: int,
+    format: str = Query(default="json", pattern="^(json|junit)$"),
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    """Export a frozen, redacted V4.2 run snapshot for CI and defect systems.
+
+    The export is derived from the persisted V3Run only. It never re-runs the
+    case and it does not read the current workspace, so later edits cannot
+    change historical evidence.
+    """
+    run = (await db.execute(select(V3Run).where(V3Run.id == run_id, V3Run.project_id == project_id))).scalar_one_or_none()
+    if not run:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="运行记录不存在")
+    snapshot = _serialize_run(run, include_results=True)
+    snapshot["snapshot_format"] = "qa-v4.2"
+    snapshot["immutable"] = True
+    canonical = json.dumps(snapshot, sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str)
+    snapshot["snapshot_sha256"] = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    filename_base = f"qa-run-{run.id}"
+    if format == "json":
+        content = json.dumps(snapshot, ensure_ascii=False, indent=2, default=str)
+        return Response(
+            content=content,
+            media_type="application/json",
+            headers={"Content-Disposition": f'attachment; filename="{filename_base}.json"'},
+        )
+
+    results = snapshot.get("results") or []
+    suite = ET.Element("testsuite", {
+        "name": str(run.case_title or run.case_id),
+        "tests": str(sum(len(r.get("node_results") or []) for r in results)),
+        "failures": str(sum(1 for r in results for n in (r.get("node_results") or []) if n.get("status") == "failed")),
+        "skipped": str(sum(1 for r in results for n in (r.get("node_results") or []) if n.get("status") == "skipped")),
+        "time": f"{float(run.duration_ms or 0) / 1000:.3f}",
+    })
+    props = ET.SubElement(suite, "properties")
+    for key, value in {
+        "run_id": run.id,
+        "case_id": run.case_id,
+        "status": run.status,
+        "trace_id": (snapshot.get("run_meta") or {}).get("trace_id", ""),
+        "snapshot_sha256": snapshot["snapshot_sha256"],
+    }.items():
+        ET.SubElement(props, "property", {"name": str(key), "value": str(value)})
+    for row in results:
+        for node in row.get("node_results") or []:
+            testcase = ET.SubElement(suite, "testcase", {
+                "classname": str(run.case_id),
+                "name": f"row-{row.get('row_index')}/{node.get('alias') or node.get('node_id')}",
+                "time": f"{float(node.get('duration_ms') or 0) / 1000:.3f}",
+            })
+            if node.get("status") == "failed":
+                failure = ET.SubElement(testcase, "failure", {"message": str(node.get("reason") or node.get("error") or "节点失败")})
+                failure.text = json.dumps(node.get("assertions") or [], ensure_ascii=False, default=str)
+            elif node.get("status") == "skipped":
+                ET.SubElement(testcase, "skipped", {"message": str(node.get("reason") or "上游节点跳过")})
+    xml = ET.tostring(suite, encoding="utf-8", xml_declaration=True)
+    return Response(
+        content=xml,
+        media_type="application/xml",
+        headers={"Content-Disposition": f'attachment; filename="{filename_base}.xml"'},
+    )
 
 
 @router.get("/projects/{project_id}/v3/report")

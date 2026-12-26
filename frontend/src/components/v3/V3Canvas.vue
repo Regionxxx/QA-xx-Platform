@@ -56,7 +56,7 @@
     >
       <div class="node-head">
         <span class="v3-method" :class="'m-' + methodOf(node).toLowerCase()">{{ node.part ? (/^log[A-Z]/.test(node.part)?'日志':node.config?.lookup?'数据':['start','stop'].includes(node.part)?'范围':'排查') : methodOf(node) }}</span>
-        <span class="node-op" :title="node.config?.name||ifaceOf(node)?.op_name||node.alias">{{ node.part ? node.config?.name||parts[node.part] : ifaceOf(node)?.op_name || '未绑定接口' }}</span>
+        <span class="node-op" :title="node.config?.name||ifaceOf(node)?.op_name||node.alias">{{ node.nodeType ? node.config?.name : node.part ? node.config?.name||parts[node.part] : ifaceOf(node)?.op_name || '未绑定接口' }}</span>
         <span class="node-state" :title="stateTitle(node)">
           <span class="state-dot"></span>
         </span>
@@ -64,12 +64,12 @@
           <el-icon><MoreFilled /></el-icon>
         </button>
       </div>
-      <div class="node-summary">{{ /^log[A-Z]/.test(node.part||'') ? (node.config?.logRef||node.config?.names?.join('、')||'点击配置采集条件') : node.config?.lookup ? '输出 · '+node.config.lookup.maps.map((m:any)=>m.name).join(' / ') : node.part ? (nodes.find(n=>edges.some(e=>(e.source===node.id&&e.target===n.id)||(e.target===node.id&&e.source===n.id)))?.alias || (node.part==='stop'?'从接口连入':'拖动右侧端口连接接口')) : ifaceOf(node)?.summary || '未填写中文摘要' }}</div>
+      <div class="node-summary">{{ node.nodeType ? '桌面 · '+node.config?.count+' 步 · #'+node.config?.revision : /^log[A-Z]/.test(node.part||'') ? (node.config?.logRef||node.config?.names?.join('、')||'点击配置采集条件') : node.config?.lookup ? '输出 · '+node.config.lookup.maps.map((m:any)=>m.name).join(' / ') : node.part ? (nodes.find(n=>edges.some(e=>(e.source===node.id&&e.target===n.id)||(e.target===node.id&&e.source===n.id)))?.alias || (node.part==='stop'?'从接口连入':'拖动右侧端口连接接口')) : ifaceOf(node)?.summary || '未填写中文摘要' }}</div>
       <div class="node-foot">
         <button v-if="node.mock_id" type="button" class="mock-chip" :title="mockLabel(node)" @pointerdown.stop @click.stop="emit('mock',node.id)">{{mockLabel(node)}}</button>
         <span v-else class="node-alias" :title="'节点别名：' + node.alias"><template v-if="node.part">{{edges.some(e=>e.target===node.id||e.source===node.id)?'已连接':'待连接'}}</template><template v-else><span class="nodes-prefix">nodes.</span>{{ node.alias }}</template></span>
         <span v-if="isExpected(node)" class="node-expected">预期失败</span>
-        <span v-if="!node.part && ifaceOf(node)?.debug_status !== 'debugged'" class="node-undebug" title="接口未调试或需重新调试；运行前会给出软警告">待调试</span>
+        <span v-if="!node.nodeType && !node.part && ifaceOf(node)?.debug_status !== 'debugged'" class="node-undebug" title="接口未调试或需重新调试；运行前会给出软警告">待调试</span>
       </div>
       <span v-if="!node.part" class="node-status-text" :class="'txt-' + nodeDisplayStatus(node)">{{ nodeStatusLabel(node) }}</span>
 
@@ -99,8 +99,8 @@
     </template>
     <div v-if="menu.visible" class="node-menu" :style="{ left: menu.x + 'px', top: menu.y + 'px' }" @click.stop>
       <div class="node-menu-title">{{ menuNode?.alias }}</div>
-      <button type="button" v-if="!menuNode?.part" @click="runAction('debug')"><el-icon><Aim /></el-icon>调试此节点</button>
-      <button type="button" v-if="!menuNode?.part" @click="runAction('docs')"><el-icon><Document /></el-icon>查看接口文档</button>
+      <button type="button" v-if="!menuNode?.part&&!menuNode?.nodeType" @click="runAction('debug')"><el-icon><Aim /></el-icon>调试此节点</button>
+      <button type="button" v-if="!menuNode?.part&&!menuNode?.nodeType" @click="runAction('docs')"><el-icon><Document /></el-icon>查看接口文档</button>
       <button type="button" v-if="selectedNodeIds.length>1" @click="runAction('run-picked')">运行选中</button>
       <button type="button" @click="runAction('copy')"><el-icon><CopyDocument /></el-icon>{{selectedNodeIds.length>1?'复制选区':'复制节点'}}</button>
       <button type="button" @click="runAction('toggle-disable')"><el-icon><VideoPause /></el-icon>{{ menuNode?.disabled ? '启用节点' : '临时禁用节点' }}</button>
@@ -176,6 +176,7 @@ function ifaceOf(node: V3Node): V3Interface | undefined {
   return props.interfacesById[node.interface_id]
 }
 function methodOf(node: V3Node): string {
+  if(node.nodeType)return 'UI'
   return String(ifaceOf(node)?.method || 'GET').toUpperCase()
 }
 function isExpected(node: V3Node): boolean {
@@ -466,6 +467,7 @@ defineExpose({ closeMenu })
 </script>
 
 <style scoped>
+.v3-method.m-ui{background:#ede9fe;color:#6d28d9}
 .v3-canvas {
   position: relative;
   min-width: 100%;
