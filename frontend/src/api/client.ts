@@ -173,6 +173,11 @@ export const api = {
     http.get<any, ApiResponse>(`/projects/${projectId}/v3/cases/${caseId}/runs`, { params: { limit } }),
   getV3Run: (projectId: number, runId: number) =>
     http.get<any, ApiResponse>(`/projects/${projectId}/v3/runs/${runId}`),
+  exportV3Run: (projectId: number, runId: number, format: 'json' | 'junit' = 'json') =>
+    http.get<any, Blob>(`/projects/${projectId}/v3/runs/${runId}/export`, {
+      params: { format },
+      responseType: 'blob',
+    }),
   getV3Report: (projectId: number, params?: { date?: string; module_id?: string; tester?: string }) =>
     http.get<any, ApiResponse>(`/projects/${projectId}/v3/report`, { params: params || {} }),
   previewV3Db: (projectId: number, payload: { sql: string; limit?: number }) =>

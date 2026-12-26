@@ -19,6 +19,7 @@ import V3WorkbenchView from '@/views/V3WorkbenchView.vue'
 import V3DailyReportView from '@/views/V3DailyReportView.vue'
 import V3AiMcpView from '@/views/V3AiMcpView.vue'
 import V3ToolboxView from '@/views/V3ToolboxView.vue'
+import CrApiDemoView from '@/views/CrApiDemoView.vue'
 
 const router = createRouter({
   history: createWebHistory(),
@@ -39,6 +40,7 @@ const router = createRouter({
         { path: 'daily-report', name: 'DailyReport', component: V3DailyReportView },
         { path: 'ai-mcp', name: 'V3AiMcp', component: V3AiMcpView },
         { path: 'toolbox', name: 'V3Toolbox', component: V3ToolboxView },
+        { path: 'crapi-demo', name: 'CrApiDemo', component: CrApiDemoView },
         // Legacy / compatibility modules (kept available, not primary navigation)
         { path: 'legacy/test-cases', name: 'LegacyTestCases', component: TestCasesView },
         { path: 'legacy/api-cases', name: 'LegacyApiCases', component: ApiCasesView },

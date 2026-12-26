@@ -33,6 +33,20 @@ flowchart LR
   G --> H["截图卷"]
 ```
 
+## 真实 crAPI 靶场演示
+
+V4.2 提供一条可复现的真实 HTTP 验收链路。启动本地 crAPI 后，在平台进入“真实靶场验收”页面，可以看到官方 OpenAPI 资产、注册登录与 Token 传递用例、V3 DAG 运行、trace 日志关联、Run Snapshot 导出、定时回归配置和真实性能报告。页面中的状态来自平台 API 和已保存运行记录，未执行项会明确显示为已配置或待执行。
+
+```text
+crAPI Docker Compose → CRAPI_LOCAL → V3 用例设计 → DAG 编排执行
+                              ↓              ↓
+                       容器 trace 日志 ← Run Snapshot / JUnit
+                              ↓
+                    定时回归配置 + 性能任务报告
+```
+
+详细的验收步骤和安全边界见 [真实靶场可视化验收闭环](docs/v4/crapi/real-test-flow.md) 与 [crAPI 本地靶场基础验收](docs/v4/testbed-crapi-acceptance.md)。
+
 ### 从业务模块定位用例
 
 选择「会员中心 → 账户与实名」，即可查看两条用例的当前结论与最近自动化结果。点击路径上的 × 可单独移除模块筛选。

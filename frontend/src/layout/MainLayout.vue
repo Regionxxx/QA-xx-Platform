@@ -60,6 +60,10 @@
             <el-icon><DocumentChecked /></el-icon>
             <template #title>测试报告</template>
           </el-menu-item>
+          <el-menu-item index="/crapi-demo">
+            <el-icon><Connection /></el-icon>
+            <template #title>真实靶场验收</template>
+          </el-menu-item>
 
           <div v-if="!store.sidebarCollapsed" class="menu-group-label">专项与调度</div>
           <el-menu-item index="/ui-cases">
@@ -237,6 +241,7 @@ const titleMap: Record<string, string> = {
   '/schedules': '定时巡检',
   '/defects': '失败研判与缺陷管理',
   '/reports': '测试报告',
+  '/crapi-demo': '真实靶场验收',
   '/users': '用户与权限管理',
 }
 
