@@ -64,3 +64,5 @@ crAPI Docker Compose → CRAPI_LOCAL → V3 用例设计 → DAG 编排执行
 Linux CI 在 Ubuntu 24.04 上使用 Python 3.11 和 Node.js 20，执行后端与引擎测试、前端类型检查和生产构建。真实容器日志、外部数据库和多进程采集仍需单独联调。
 
 [更新记录](CHANGELOG.md) · [历史文档](docs/v3/README.md) · [MIT 许可](LICENSE)
+
+![crAPI 真实靶场验收页面，展示接口资产、用例、编排、日志、定时、性能和证据七步流程](docs/images/v4-crapi-real-flow.png)
